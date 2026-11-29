@@ -154,10 +154,6 @@
       "dest": "/imagenes/icono-datasao.svg"
     },
     {
-      "src": "/assets/(index-[A-Za-z0-9_-]+\\.css)",
-      "dest": "/api/marcadores?brandAsset=$1"
-    },
-    {
       "src": "/(.*)",
       "dest": "https://data-sao-futbol.fransilver.chatgpt.site/$1"
     }

@@ -56,39 +56,7 @@ async function scoreboard(url, dates) {
   return { leagues, events: [...events.values()] };
 }
 
-const headerBrand = `
-.site-header .header-inner > .brand::before {
-  content: "";
-  flex: none;
-  width: 28px;
-  height: 28px;
-  margin-inline-end: 7px;
-  background: url("/favicon.svg?v=ds") center / contain no-repeat;
-}
-@media (max-width: 640px) {
-  .site-header .header-inner > .brand::before {
-    width: 23px;
-    height: 23px;
-    margin-inline-end: 5px;
-  }
-}`;
-
-async function brandedStylesheet(asset, res) {
-  const url = `${siteOrigin}/assets/${asset}`;
-  try {
-    const css = await (await request(url)).text();
-    res.setHeader('Content-Type', 'text/css; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
-    return res.status(200).send(`${css}\n${headerBrand}`);
-  } catch {
-    return res.redirect(302, url);
-  }
-}
-
 export default async function handler(req, res) {
-  const { brandAsset } = req.query;
-  if (typeof brandAsset === 'string' && /^index-[\w-]+\.css$/.test(brandAsset)
-    && ['GET', 'HEAD'].includes(req.method)) return brandedStylesheet(brandAsset, res);
   if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' });
   const { feedAsset, competition, endpoint, dates, limit, event, team } = req.query;
 
