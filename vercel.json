@@ -110,12 +110,40 @@
       "dest": "/api/semifinales?page=home"
     },
     {
-      "src": "/api/marcadores/([a-z0-9.]+)/(scoreboard|summary)",
+      "src": "/api/marcadores/([a-z0-9.]+)/(scoreboard|summary|standings)",
       "dest": "/api/marcadores?competition=$1&endpoint=$2"
     },
     {
-      "src": "/assets/((?:home-match-board|national-matches-feed|live-ribbon)-[A-Za-z0-9_-]+\\.js)",
+      "src": "/assets/((?:home-match-board|national-matches-feed|live-ribbon|team-profile-client|match-center-client)-[A-Za-z0-9_-]+\\.js)",
       "dest": "/api/marcadores?feedAsset=$1"
+    },
+    {
+      "src": "/centro-partidos\\.(js|css)",
+      "dest": "/centro-partidos.$1"
+    },
+    {
+      "src": "/clubes/?",
+      "dest": "/api/semifinales?page=clubs"
+    },
+    {
+      "src": "/clubes/([a-z0-9-]+)/?",
+      "dest": "/api/semifinales?page=club&club=$1"
+    },
+    {
+      "src": "/equipos/([a-z0-9-]+)/([0-9]+)/?",
+      "dest": "/api/semifinales?page=team&league=$1&team=$2"
+    },
+    {
+      "src": "/posiciones/?",
+      "dest": "/api/semifinales?page=standings"
+    },
+    {
+      "src": "/api/marcadores/([a-z0-9.]+)/teams/([0-9]+)/schedule",
+      "dest": "/api/marcadores?competition=$1&team=$2&endpoint=schedule"
+    },
+    {
+      "src": "/api/marcadores/([a-z0-9.]+)/teams/([0-9]+)",
+      "dest": "/api/marcadores?competition=$1&team=$2&endpoint=team"
     },
     {
       "src": "/(.*)",

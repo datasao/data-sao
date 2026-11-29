@@ -1,12 +1,10 @@
+import { competitions as catalog } from '../lib/competencias.js';
+
 const espnOrigin = 'https://site.api.espn.com';
 const siteOrigin = 'https://data-sao-futbol.fransilver.chatgpt.site';
-const competitions = new Set([
-  'all', 'arg.1', 'arg.2', 'arg.copa', 'conmebol.libertadores', 'conmebol.sudamericana',
-  'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'eng.1', 'esp.1', 'ita.1',
-  'ger.1', 'fra.1', 'por.1', 'ned.1', 'ksa.1', 'usa.1', 'bra.1',
-]);
+const competitions = new Set(['all', ...catalog.map(([, slug]) => slug)]);
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
-const assetName = /^(?:home-match-board|national-matches-feed|live-ribbon)-[\w-]+\.js$/;
+const assetName = /^(?:home-match-board|national-matches-feed|live-ribbon|team-profile-client|match-center-client)-[\w-]+\.js$/;
 
 function asDate(value) {
   return new Date(`${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}T00:00:00Z`);
@@ -60,7 +58,7 @@ async function scoreboard(url, dates) {
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' });
-  const { feedAsset, competition, endpoint, dates, limit, event } = req.query;
+  const { feedAsset, competition, endpoint, dates, limit, event, team } = req.query;
 
   try {
     if (typeof feedAsset === 'string' && assetName.test(feedAsset)) {
@@ -70,22 +68,33 @@ export default async function handler(req, res) {
       return res.status(200).send(source
         .replaceAll(`${espnOrigin}/apis/site/v2/sports/soccer/`, '/api/marcadores/')
         .replace('new URL(`/api/marcadores/', 'new URL(location.origin+`/api/marcadores/')
-        .replace('.slice(0,70)', ''));
+        .replace('.slice(0,70)', '')
+        .replace('set(`exchars`,`14000`)', 'set(`exchars`,`1200`)')
+        .replace('cache:`force-cache`', 'cache:`force-cache`,signal:AbortSignal.timeout(5000)'));
     }
 
-    if (!competitions.has(competition) || !['scoreboard', 'summary'].includes(endpoint)) {
+    if (!competitions.has(competition) || !['scoreboard', 'summary', 'standings', 'team', 'schedule'].includes(endpoint)) {
       return res.status(404).json({ error: 'Competición o consulta desconocida' });
     }
 
-    const url = new URL(`/apis/site/v2/sports/soccer/${competition}/${endpoint}`, espnOrigin);
+    const teamEndpoint = endpoint === 'team' || endpoint === 'schedule';
+    if (teamEndpoint && (typeof team !== 'string' || !/^\d{1,10}$/.test(team))) {
+      return res.status(400).json({ error: 'Club inválido' });
+    }
+    const path = endpoint === 'standings'
+      ? `/apis/v2/sports/soccer/${competition}/standings`
+      : `/apis/site/v2/sports/soccer/${competition}/${teamEndpoint
+        ? `teams/${team}${endpoint === 'schedule' ? '/schedule' : ''}`
+        : endpoint}`;
+    const url = new URL(path, espnOrigin);
     if (endpoint === 'scoreboard') {
       if (typeof dates !== 'string' || !/^\d{8}(?:-\d{8})?$/.test(dates)) {
         return res.status(400).json({ error: 'Fecha inválida' });
       }
       url.searchParams.set('dates', dates);
       url.searchParams.set('limit', /^\d{1,3}$/.test(limit) ? limit : '200');
-    } else {
-      if (!/^\d{1,12}$/.test(event)) return res.status(400).json({ error: 'Partido inválido' });
+    } else if (endpoint === 'summary') {
+      if (typeof event !== 'string' || !/^\d{1,12}$/.test(event)) return res.status(400).json({ error: 'Partido inválido' });
       url.searchParams.set('event', event);
     }
 
