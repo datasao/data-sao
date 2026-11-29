@@ -2,7 +2,7 @@ import { centerAssets } from '../lib/centro-partidos.js';
 import { article, pageAddition } from '../lib/semifinales.js';
 
 const origin = 'https://data-sao-futbol.fransilver.chatgpt.site';
-const pages = { home: '/', news: '/noticias', matches: '/partidos', standings: '/posiciones', clubs: '/clubes' };
+const pages = { home: '/', news: '/noticias', matches: '/partidos', standings: '/posiciones', clubs: '/clubes', local: '/zona-atlantica' };
 
 export default async function handler(req, res) {
   const { page, club, league, team, ...params } = req.query;

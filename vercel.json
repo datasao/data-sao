@@ -146,6 +146,10 @@
       "dest": "/api/marcadores?competition=$1&team=$2&endpoint=team"
     },
     {
+      "src": "/zona-atlantica/?",
+      "dest": "/api/semifinales?page=local"
+    },
+    {
       "src": "/(.*)",
       "dest": "https://data-sao-futbol.fransilver.chatgpt.site/$1"
     }

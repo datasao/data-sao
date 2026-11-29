@@ -84,3 +84,5 @@
 }
 .data-match-center [role="status"] { min-height: 1.5rem; }
 body:has(.data-standings-center) .inner-page > .data-empty { display: none; }
+
+.local-page:has(.data-match-center) > .final-spotlight { display: none; }

@@ -1,7 +1,7 @@
 (() => {
   const config = document.getElementById('data-sao-football');
   if (!config) return;
-  const { competitions, local, clubs, apertureTable } = JSON.parse(config.textContent);
+  const { competitions, local, clubs, apertureTable, clausuraTable, clausuraTableSource } = JSON.parse(config.textContent);
   const timeZone = 'America/Argentina/Buenos_Aires';
   const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone });
   const kickoffFormat = new Intl.DateTimeFormat('es-AR', {
@@ -10,6 +10,7 @@
   const timeFormat = new Intl.DateTimeFormat('es-AR', {
     timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
+  const dateOnlyFormat = new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC', day: '2-digit', month: '2-digit' });
   const currentDay = () => dayFormat.format(new Date());
   const lookup = new Map(competitions.map(([key, slug, id, name]) => [id, { key, slug, name }]));
   const routes = new Map([...lookup.values()].map((league) => [league.key, league]));
@@ -64,7 +65,7 @@
     home: localTeam(match.home),
     away: localTeam(match.away),
     state: match.score ? 'finished' : Date.parse(match.date) > Date.now() ? 'scheduled' : 'pending',
-    detail: `${match.division} · Cancha de ${match.venue}`,
+    detail: [match.division, match.round, match.venue && `Cancha de ${match.venue}`, match.note].filter(Boolean).join(' · '),
   }));
 
   function normalize(event, league) {
@@ -96,7 +97,9 @@
   function row(match, withDate) {
     const article = el('article', 'center-match');
     const kick = new Date(match.date);
-    const clock = (withDate ? kickoffFormat : timeFormat).format(kick);
+    const clock = match.date.length === 10
+      ? withDate ? dateOnlyFormat.format(kick) : ''
+      : (withDate ? kickoffFormat : timeFormat).format(kick);
     const score = match.score ? match.score.join('–') : 'vs.';
     const status = match.state === 'finished' ? 'Final' : match.state === 'live' ? 'En vivo'
       : match.state === 'pending' ? match.statusLabel || 'Resultado pendiente de confirmar' : 'Programado';
@@ -104,8 +107,10 @@
       teamLabel(match.home),
       match.href ? link(match.href, score, 'center-score') : el('strong', 'center-score', score),
       teamLabel(match.away),
-      el('small', '', [clock, status, match.detail].filter(Boolean).join(' · ')),
     );
+    const meta = el('small', '', [clock, status, match.detail].filter(Boolean).join(' · '));
+    if (match.source) meta.append(' · ', link(match.source, 'Marea Deportiva'));
+    article.append(meta);
     return article;
   }
 
@@ -248,8 +253,8 @@
     return wrapper;
   }
 
-  function localTable(club) {
-    return apertureTable.flatMap(([id, pts, played, wins, ties, losses, goalsFor, goalsAgainst], index) =>
+  function localTable(club, records = clausuraTable) {
+    return records.flatMap(([id, pts, played, wins, ties, losses, goalsFor, goalsAgainst], index) =>
       !club || club === id
         ? [[index + 1, localTeam(id), pts, played, wins, ties, losses, goalsFor, goalsAgainst, goalsFor - goalsAgainst]]
         : [],
@@ -273,19 +278,45 @@
     });
   }
 
+  function clausuraPositions(club) {
+    const section = el('section', 'center-group');
+    section.append(
+      el('h3', '', 'Clausura 2026 · Tabla final de Primera'),
+      table(localTable(club)),
+    );
+    const source = el('p', 'center-message', 'Fase regular al 22/11 · ');
+    source.append(link(clausuraTableSource, 'Once Patagónico'));
+    section.append(source);
+    return section;
+  }
+
   function localProfile(id) {
     const section = block('Clausura 2026');
     const matches = localMatches().filter((match) => match.home.href === `/clubes/${id}` || match.away.href === `/clubes/${id}`);
     section.append(
       group('Próximos partidos', matches.filter((match) => match.state === 'scheduled'), 'Sin próximos partidos confirmados en la agenda local.', true),
-      group('Resultados y partidos disputados', matches.filter((match) => match.state !== 'scheduled'), 'Sin resultados del Clausura cargados para este club.', true),
+      group('Resultados registrados', matches.filter((match) => match.state === 'finished').reverse(), 'Sin resultados del Clausura cargados para este club.', true),
     );
-    const historic = localTable(id);
+    const pending = matches.filter((match) => match.state === 'pending');
+    if (pending.length) section.append(group('Resultados por confirmar', pending, '', true));
+    if (localTable(id).length) section.append(clausuraPositions(id));
+    const historic = localTable(id, apertureTable);
     if (historic.length) {
-      const history = el('section', 'center-group');
-      history.append(el('h3', '', 'Tabla final de la fase regular · Apertura 2026'), table(historic));
+      const history = el('details', 'center-group');
+      history.append(el('summary', 'center-message', 'Archivo · Tabla final del Apertura 2026'), table(historic));
       section.append(history);
     }
+    return section;
+  }
+
+  function localTournament() {
+    const section = block('Clausura 2026');
+    const matches = localMatches();
+    section.append(
+      group('Semifinales de Primera', matches.filter((match) => match.division === 'Primera' && match.round === 'Semifinal'), '', true),
+      group('Resultados de la fase regular', matches.filter((match) => match.source).reverse(), '', true),
+      clausuraPositions(),
+    );
     return section;
   }
 
@@ -328,7 +359,7 @@
   function tableCenter() {
     const section = block('Zona Atlántica', 'TABLA DE POSICIONES');
     section.classList.add('data-standings-center');
-    section.append(el('p', 'center-message', 'Fase regular · Apertura 2026. El Clausura está en semifinales.'), table(localTable()));
+    section.append(clausuraPositions());
     const other = block('Tablas nacionales e internacionales', 'COMPETICIONES');
     const controls = el('div', 'center-controls');
     const select = el('select');
@@ -375,6 +406,13 @@
     if (path === '/partidos') {
       anchor = document.querySelector('.inner-page .page-heading');
       render = agenda;
+    } else if (path === '/zona-atlantica') {
+      anchor = document.querySelector('.local-page .page-heading');
+      render = localTournament;
+      const heading = anchor?.querySelector('p');
+      if (heading) heading.textContent = 'Liga Rionegrina de Fútbol · Subsede Atlántica.';
+      const archived = document.querySelector('.local-page .standings-card h2');
+      if (archived?.textContent === 'Tabla final') archived.textContent = 'Tabla final del Apertura 2026';
     } else if (path === '/posiciones') {
       anchor = document.querySelector('.inner-page .page-heading');
       render = tableCenter;
