@@ -292,6 +292,7 @@
 
   function localProfile(id) {
     const section = block('Clausura 2026');
+    if (['talleres-sao', 'independiente-sao'].includes(id)) section.append(clausuraFinal());
     const matches = localMatches().filter((match) => match.home.href === `/clubes/${id}` || match.away.href === `/clubes/${id}`);
     section.append(
       group('Próximos partidos', matches.filter((match) => match.state === 'scheduled'), 'Sin próximos partidos confirmados en la agenda local.', true),
@@ -309,10 +310,20 @@
     return section;
   }
 
+  function clausuraFinal() {
+    const section = el('section', 'center-group');
+    section.append(
+      el('h3', '', 'Gran final de Primera'),
+      el('p', 'center-message', 'Talleres vs. Independiente · Fechas y horarios a confirmar'),
+    );
+    return section;
+  }
+
   function localTournament() {
     const section = block('Clausura 2026');
     const matches = localMatches();
     section.append(
+      clausuraFinal(),
       group('Semifinales de Primera', matches.filter((match) => match.division === 'Primera' && match.round === 'Semifinal'), '', true),
       group('Resultados de la fase regular', matches.filter((match) => match.source).reverse(), '', true),
       clausuraPositions(),
