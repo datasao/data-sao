@@ -94,10 +94,6 @@
       "dest": "/datasaotv-default.js"
     },
     {
-      "src": "/noticias/independiente-vencio-a-ferro-semifinal-clausura-2026/?",
-      "dest": "/api/semifinales?page=result"
-    },
-    {
       "src": "/noticias/programacion-semifinales-zona-atlantica-2026/?",
       "dest": "/api/semifinales?page=article"
     },

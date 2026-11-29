@@ -1,4 +1,4 @@
-import { article, pageAddition, resultArticle } from '../lib/semifinales.js';
+import { article, pageAddition } from '../lib/semifinales.js';
 
 const origin = 'https://data-sao-futbol.fransilver.chatgpt.site';
 const pages = { home: '/', news: '/noticias', matches: '/partidos' };
@@ -10,8 +10,6 @@ export default async function handler(req, res) {
   if (page === 'article') {
     return res.status(200).send(article());
   }
-
-  if (page === 'result') return res.status(200).send(resultArticle());
 
   if (!Object.hasOwn(pages, page)) return res.status(404).end();
   const url = new URL(pages[page], origin);
