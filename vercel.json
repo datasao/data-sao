@@ -110,6 +110,14 @@
       "dest": "/api/semifinales?page=home"
     },
     {
+      "src": "/api/marcadores/([a-z0-9.]+)/(scoreboard|summary)",
+      "dest": "/api/marcadores?competition=$1&endpoint=$2"
+    },
+    {
+      "src": "/assets/((?:home-match-board|national-matches-feed|live-ribbon)-[A-Za-z0-9_-]+\\.js)",
+      "dest": "/api/marcadores?feedAsset=$1"
+    },
+    {
       "src": "/(.*)",
       "dest": "https://data-sao-futbol.fransilver.chatgpt.site/$1"
     }
