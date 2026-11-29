@@ -66,9 +66,10 @@ export default async function handler(req, res) {
     if (typeof feedAsset === 'string' && assetName.test(feedAsset)) {
       const source = await (await request(`${siteOrigin}/assets/${feedAsset}`)).text();
       res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
       return res.status(200).send(source
         .replaceAll(`${espnOrigin}/apis/site/v2/sports/soccer/`, '/api/marcadores/')
+        .replace('new URL(`/api/marcadores/', 'new URL(location.origin+`/api/marcadores/')
         .replace('.slice(0,70)', ''));
     }
 
