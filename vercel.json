@@ -94,6 +94,22 @@
       "dest": "/datasaotv-default.js"
     },
     {
+      "src": "/noticias/programacion-semifinales-zona-atlantica-2026/?",
+      "dest": "/api/semifinales?page=article"
+    },
+    {
+      "src": "/noticias/?",
+      "dest": "/api/semifinales?page=news"
+    },
+    {
+      "src": "/partidos/?",
+      "dest": "/api/semifinales?page=matches"
+    },
+    {
+      "src": "/",
+      "dest": "/api/semifinales?page=home"
+    },
+    {
       "src": "/(.*)",
       "dest": "https://data-sao-futbol.fransilver.chatgpt.site/$1"
     }
