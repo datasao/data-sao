@@ -60,11 +60,7 @@ async function freeAlbums(photos) {
   return new Set(rows.map((row) => row.album));
 }
 
-async function deliverPhoto(photo, res) {
-  const { id, mime } = photo;
-  const extension = extensions[mime];
-  if (!extension) return res.status(404).json({ error: 'Foto no encontrada.' });
-
+async function fetchOriginal(id) {
   const signed = await json(store + '/storage/v1/object/sign/datafotos-originals/' + id, {
     method: 'POST',
     headers: {
@@ -79,19 +75,48 @@ async function deliverPhoto(photo, res) {
     throw new Error('Original inválido');
   }
 
-  const [file, logo] = await Promise.all([
-    fetch(source, { signal: AbortSignal.timeout(15000) }),
+  const file = await fetch(source, { signal: AbortSignal.timeout(15000) });
+  if (!file.ok || !file.body) throw new Error('Imagen no disponible');
+  return file;
+}
+
+async function photoImage(file) {
+  return sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 90000000 }).autoOrient();
+}
+
+async function deliverPhoto(photo, res, mode) {
+  const { id, mime } = photo;
+  const extension = extensions[mime];
+  if (!extension) return res.status(404).json({ error: 'Foto no encontrada.' });
+
+  const file = await fetchOriginal(id);
+  if (mode === 'preview') {
+    const image = await photoImage(file);
+    image.resize({ width: 1440, height: 1440, fit: 'inside', withoutEnlargement: true }).webp({ quality: 84 });
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return pipeline(image, res);
+  }
+  const download = mode === 'free' ? await addCornerLogo(file, extension) : file.body;
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Content-Disposition', 'attachment; filename="DATAFOTOS-' + id.slice(0, 8) + '.' + extension + '"');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  await pipeline(download, res);
+}
+
+async function addCornerLogo(file, extension) {
+  const [image, logo] = await Promise.all([
+    photoImage(file),
     fetch(origin + '/imagenes/logodata.png', { signal: AbortSignal.timeout(8000) }),
   ]);
-  if (!file.ok || !logo.ok) throw new Error('Imagen no disponible');
-  const image = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 90000000 }).autoOrient();
+  if (!logo.ok) throw new Error('Logo no disponible');
   const { width, height, autoOrient } = await image.metadata();
   const oriented = autoOrient ?? { width, height };
   const shortSide = Math.min(oriented.width, oriented.height);
-  const size = Math.max(1, Math.round(shortSide * 0.19));
+  const size = Math.max(1, Math.round(shortSide * 0.12));
   const margin = Math.max(0, Math.round(shortSide * 0.025));
   const mark = await sharp(Buffer.from(await logo.arrayBuffer())).trim().resize({
-    width: size, height: Math.max(1, Math.round(shortSide * 0.12)), fit: 'inside',
+    width: size, height: Math.max(1, Math.round(shortSide * 0.08)), fit: 'inside',
   }).png().toBuffer({ resolveWithObject: true });
 
   const padding = Math.floor(margin / 3);
@@ -108,10 +133,7 @@ async function deliverPhoto(photo, res) {
   else if (extension === 'webp') image.webp({ quality: 96 });
   else image.png();
 
-  res.setHeader('Content-Type', mime);
-  res.setHeader('Content-Disposition', 'attachment; filename="DATAFOTOS-' + id.slice(0, 8) + '.' + extension + '"');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  await pipeline(image, res);
+  return image;
 }
 
 function isPaid(payment, order, total) {
@@ -129,7 +151,7 @@ export default async function handler(req, res) {
   const active = Boolean(process.env.DATAFOTOS_MERCADOPAGO_TOKEN && process.env.DATAFOTOS_DELIVERY_KEY);
   if (action === 'config' && req.method === 'GET') return res.json({ active, price, cartLimit });
   try {
-    if (action === 'free' && req.method === 'GET') {
+    if (['free', 'preview'].includes(action) && req.method === 'GET') {
       const id = req.query.photo;
       if (typeof id !== 'string' || !uuid.test(id)) return res.status(400).json({ error: 'Foto inválida.' });
       const [photo] = await getPhotos([id]);
@@ -137,7 +159,7 @@ export default async function handler(req, res) {
       if (!(await freeAlbums([photo])).has(photo.album)) {
         return res.status(403).json({ error: 'Esta foto pertenece a un álbum pago.' });
       }
-      return await deliverPhoto(photo, res);
+      return await deliverPhoto(photo, res, action);
     }
     if (!active) return res.status(503).json({ error: 'Las compras todavía no están habilitadas.' });
     if (action === 'buy' && req.method === 'POST') {
@@ -193,7 +215,7 @@ export default async function handler(req, res) {
 
       const [photo] = await getPhotos([id]);
       if (!photo) return res.status(404).json({ error: 'Foto no encontrada.' });
-      return await deliverPhoto(photo, res);
+      return await deliverPhoto(photo, res, 'paid');
     }
     return res.status(405).json({ error: 'Operación no disponible.' });
   } catch {

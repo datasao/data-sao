@@ -39,7 +39,8 @@ function savedCart() {
   }
 }
 
-function previewUrl(id) {
+function previewUrl(id, free) {
+  if (free) return '/api/datafotos?action=preview&photo=' + encodeURIComponent(id);
   return base + '/storage/v1/object/public/datafotos-previews/' + id + '.webp';
 }
 
@@ -48,7 +49,7 @@ function albumCard(album) {
   card.className = 'card album-card';
   card.href = '/datafotos?' + new URLSearchParams({ album: album.album });
   const cover = new Image();
-  cover.src = previewUrl(album.cover_id);
+  cover.src = previewUrl(album.cover_id, album.is_free);
   cover.alt = '';
   cover.loading = 'lazy';
   const details = document.createElement('div');
@@ -99,7 +100,7 @@ async function showGallery() {
     }
     $('album-intro').textContent = free
       ? 'Álbum gratuito. Descargá las fotos en tamaño completo con el logo de DATA SAO.'
-      : 'Elegí tus fotos. El archivo descargado lleva el logo de DATA SAO. $1.000 ARS por foto.';
+      : 'Elegí tus fotos. La descarga viene sin marca de agua. $1.000 ARS por foto.';
   }
   const config = await api('config').catch(() => ({ active: false, price: 1000, cartLimit: 60 }));
   const cart = savedCart();
@@ -153,8 +154,8 @@ async function showGallery() {
   function openPreview(photo) {
     viewing = photo;
     $('photo-title').textContent = photo.title;
-    $('photo-large').src = previewUrl(photo.id);
-    $('photo-large').alt = photo.title + ' con marca de agua';
+    $('photo-large').src = previewUrl(photo.id, free);
+    $('photo-large').alt = photo.title;
     $('viewer-select').hidden = free;
     $('viewer-download').hidden = !free;
     if (free) $('viewer-download').href = freeDownload(photo.id);
@@ -196,7 +197,7 @@ async function showGallery() {
     open.setAttribute('aria-label', 'Ver en grande: ' + photo.title);
     open.onclick = () => openPreview(photo);
     const image = new Image();
-    image.src = previewUrl(photo.id);
+    image.src = previewUrl(photo.id, free);
     image.alt = photo.title;
     image.loading = 'lazy';
     const label = document.createElement('span');
