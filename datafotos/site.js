@@ -271,18 +271,27 @@ async function showGallery() {
     $('receipt').hidden = false;
     let retryTimer;
     let retries = 0;
+    let awaitingTransfer = false;
     let autoDownloadStarted = false;
+    const refreshPending = () => {
+      if (awaitingTransfer && !document.hidden) check();
+    };
     const check = async () => {
+      if ($('recheck').disabled) return;
       clearTimeout(retryTimer);
       $('recheck').disabled = true;
-      $('receipt-status').textContent = 'Verificando el pago…';
-      $('downloads').replaceChildren();
+      if (!awaitingTransfer && !$('downloads').children.length) {
+        $('receipt-status').textContent = 'Verificando el pago…';
+      }
       try {
         const query = '&order=' + encodeURIComponent(order);
         const result = await api('status' + query);
         const { paid, photos = [] } = result;
-        if (result.method === 'transfer') renderTransferReceipt(order, result, check);
-        if (!paid && result.method === 'transfer') return;
+        if (result.method === 'transfer') {
+          awaitingTransfer = result.status === 'pending';
+          renderTransferReceipt(order, result, check);
+          if (!paid) return;
+        }
         if (!paid) {
           if (retries < 4) {
             retries += 1;
@@ -327,8 +336,14 @@ async function showGallery() {
         $('receipt-status').textContent = error.message;
       } finally {
         $('recheck').disabled = false;
+        if (awaitingTransfer && !document.hidden) retryTimer = setTimeout(refreshPending, 8000);
       }
     };
+    document.addEventListener('visibilitychange', refreshPending);
+    window.addEventListener('focus', refreshPending);
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) refreshPending();
+    });
     $('recheck').onclick = () => {
       retries = 0;
       check();
@@ -340,7 +355,7 @@ async function showGallery() {
 
 const transferStates = {
   draft: 'Transferí el importe indicado y después tocá «Ya pagué».',
-  pending: 'Aviso registrado. Cuando aprobemos la transferencia podrás descargar las fotos desde esta página.',
+  pending: 'Aviso registrado. Volvé a esta pestaña después de enviar el mensaje. La descarga aparecerá acá cuando se apruebe el pedido.',
   approved: 'Transferencia aprobada.',
   rejected: 'El pedido fue rechazado. Contactanos por WhatsApp si ya hiciste la transferencia.',
 };
@@ -381,14 +396,20 @@ function renderTransferReceipt(order, purchase, refresh) {
     const button = $('report-payment');
     button.disabled = true;
     note.textContent = '';
+    const chat = window.open('', '_blank');
+    if (chat) chat.opener = null;
     try {
       const result = await api('report&order=' + encodeURIComponent(order), { method: 'POST' });
-      await refresh();
       if (result.status === 'pending') {
-        note.textContent = 'En WhatsApp, tocá «Enviar». Podés adjuntar el comprobante.';
-        location.assign(whatsapp.href);
+        note.textContent = 'En WhatsApp, tocá «Enviar» y después volvé a DATAFOTOS.';
+        if (chat && !chat.closed) chat.location.replace(whatsapp.href);
+        else note.textContent = 'Tocá «Enviar aviso por WhatsApp» para abrir el chat.';
+      } else {
+        chat?.close();
       }
+      await refresh();
     } catch (error) {
+      chat?.close();
       note.textContent = error.message;
     } finally {
       button.disabled = false;
