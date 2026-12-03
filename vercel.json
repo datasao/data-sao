@@ -155,9 +155,6 @@
     },
     {
       "src": "/datafotos/admin/?",
-      "headers": {
-        "X-Robots-Tag": "noindex, nofollow"
-      },
       "dest": "/datafotos/index.html"
     },
     {
