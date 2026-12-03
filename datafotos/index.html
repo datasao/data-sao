@@ -6,8 +6,8 @@
   <title>DATAFOTOS | DATA SAO</title>
   <meta name="description" content="Galería de fotos deportivas de DATA SAO.">
   <link rel="icon" href="/favicon.svg">
-  <link rel="stylesheet" href="/datafotos/assets/site.css?v=cart-1">
-  <script src="/datafotos/assets/site.js?v=cart-1" defer></script>
+  <link rel="stylesheet" href="/datafotos/assets/site.css?v=albums-1">
+  <script src="/datafotos/assets/site.js?v=albums-1" defer></script>
 </head>
 <body>
   <header><nav>
@@ -17,7 +17,9 @@
   <main>
     <h1>DATAFOTOS</h1>
     <section id="gallery" aria-label="Galería" hidden>
-      <p>Elegí tus fotos y descargá los archivos originales sin marcas. <strong>$1.000 ARS por foto.</strong></p>
+      <a id="album-back" href="/datafotos" hidden>Volver a los álbumes</a>
+      <h2 id="gallery-heading">Álbumes</h2>
+      <p id="album-intro" hidden>Elegí tus fotos y descargá los archivos originales sin marcas. <strong>$1.000 ARS por foto.</strong></p>
       <div id="receipt" class="panel" hidden>
         <h2>Tu compra</h2>
         <p id="receipt-status" role="status"></p>
@@ -41,7 +43,7 @@
       </dialog>
       <p id="gallery-status" role="status"></p>
       <div id="photos" class="grid"></div>
-      <button id="more" type="button" hidden>Ver más fotos</button>
+      <button id="more" type="button" hidden>Ver más</button>
     </section>
     <section id="admin" aria-label="Administración" hidden>
       <form id="login" class="panel">

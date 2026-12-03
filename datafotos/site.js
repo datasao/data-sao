@@ -41,8 +41,34 @@ function previewUrl(id) {
   return base + '/storage/v1/object/public/datafotos-previews/' + id + '.webp';
 }
 
+function albumCard(album) {
+  const card = document.createElement('a');
+  card.className = 'card album-card';
+  card.href = '/datafotos?' + new URLSearchParams({ album: album.album });
+  const cover = new Image();
+  cover.src = previewUrl(album.cover_id);
+  cover.alt = '';
+  cover.loading = 'lazy';
+  const details = document.createElement('div');
+  const name = document.createElement('h3');
+  name.textContent = album.album;
+  const count = document.createElement('p');
+  count.textContent = album.photo_count + (Number(album.photo_count) === 1 ? ' foto' : ' fotos');
+  details.append(name, count);
+  card.append(cover, details);
+  return card;
+}
+
 async function showGallery() {
   $('gallery').hidden = false;
+  const album = new URLSearchParams(location.search).get('album');
+  if (album) {
+    $('album-back').hidden = false;
+    $('album-intro').hidden = false;
+    $('gallery-heading').textContent = album;
+    document.title = album + ' | DATAFOTOS';
+  }
+  $('more').textContent = album ? 'Ver más fotos' : 'Ver más álbumes';
   const config = await api('config').catch(() => ({ active: false, price: 1000, cartLimit: 60 }));
   const cart = savedCart();
   const selections = new Map();
@@ -74,6 +100,7 @@ async function showGallery() {
     $('cart-total').textContent = cart.size
       ? cart.size + (cart.size === 1 ? ' foto' : ' fotos') + ' · Total ' + money.format(cart.size * config.price) + ' ARS'
       : 'Tu carrito está vacío.';
+    $('cart').hidden = !album && !cart.size;
     $('checkout').disabled = !config.active || !cart.size || paying;
     for (const [id, button] of selections) setSelectionLabel(button, { id });
     if (viewing) setSelectionLabel($('viewer-select'), viewing);
@@ -161,9 +188,22 @@ async function showGallery() {
   async function load() {
     $('more').disabled = true;
     try {
-      const rows = await supabase('/rest/v1/datafotos_photos?select=id,title,album&order=created_at.desc,id.desc&limit=48&offset=' + offset);
-      $('photos').append(...rows.map(photoCard));
-      $('gallery-status').textContent = offset || rows.length ? '' : 'Todavía no hay fotos publicadas.';
+      const params = new URLSearchParams({ limit: '48', offset: String(offset) });
+      let resource;
+      if (album) {
+        resource = 'datafotos_photos';
+        params.set('select', 'id,title,album');
+        params.set('album', 'eq.' + album);
+        params.set('order', 'created_at.desc,id.desc');
+      } else {
+        resource = 'datafotos_albums';
+        params.set('select', 'album,cover_id,photo_count');
+        params.set('order', 'updated_at.desc,album.asc');
+      }
+      const rows = await supabase('/rest/v1/' + resource + '?' + params);
+      $('photos').append(...rows.map(album ? photoCard : albumCard));
+      $('gallery-status').textContent = offset || rows.length ? ''
+        : album ? 'Este álbum no tiene fotos publicadas.' : 'Todavía no hay álbumes publicados.';
       offset += rows.length;
       $('more').hidden = rows.length < 48;
     } catch {
