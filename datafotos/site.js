@@ -24,6 +24,7 @@ async function api(action, options) {
 }
 
 const cartKey = 'datafotos-cart';
+const recentOrderKey = 'datafotos-recent-order';
 const money = new Intl.NumberFormat('es-AR', {
   style: 'currency', currency: 'ARS', maximumFractionDigits: 0,
 });
@@ -174,6 +175,7 @@ async function showGallery() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ photos: [...cart.keys()] }),
       });
+      try { localStorage.setItem(recentOrderKey, result.url); } catch {}
       location.assign(result.url);
     } catch (error) {
       $('cart-error').textContent = error.message;
@@ -256,6 +258,15 @@ async function showGallery() {
   }
   $('more').onclick = load;
   const order = new URLSearchParams(location.search).get('compra');
+  if (!order) {
+    try {
+      const recent = localStorage.getItem(recentOrderKey);
+      if (/^\/datafotos\?compra=[a-f0-9-]{36}$/.test(recent)) {
+        $('recent-purchase').querySelector('a').href = recent;
+        $('recent-purchase').hidden = false;
+      }
+    } catch {}
+  }
   if (order) {
     $('receipt').hidden = false;
     let retryTimer;
@@ -268,7 +279,10 @@ async function showGallery() {
       $('downloads').replaceChildren();
       try {
         const query = '&order=' + encodeURIComponent(order);
-        const { paid, photos = [] } = await api('status' + query);
+        const result = await api('status' + query);
+        const { paid, photos = [] } = result;
+        if (result.method === 'transfer') renderTransferReceipt(order, result, check);
+        if (!paid && result.method === 'transfer') return;
         if (!paid) {
           if (retries < 4) {
             retries += 1;
@@ -322,6 +336,64 @@ async function showGallery() {
     check();
   }
   await load();
+}
+
+const transferStates = {
+  draft: 'Transferí el importe indicado y después tocá «Ya pagué».',
+  pending: 'Aviso registrado. Cuando aprobemos la transferencia podrás descargar las fotos desde esta página.',
+  approved: 'Transferencia aprobada.',
+  rejected: 'El pedido fue rechazado. Contactanos por WhatsApp si ya hiciste la transferencia.',
+};
+
+function renderTransferReceipt(order, purchase, refresh) {
+  const { status, total, photos, transfer } = purchase;
+  const detail = $('transfer-details');
+  const note = $('transfer-note');
+  detail.hidden = false;
+  $('receipt-status').textContent = transferStates[status];
+  $('transfer-reference').textContent = 'Pedido ' + order.slice(0, 8).toUpperCase() + ' · Total ' + money.format(total) + ' ARS';
+  $('transfer-photos').replaceChildren(...photos.map(({ title, album }) => {
+    const row = document.createElement('li');
+    row.textContent = title + ' · ' + album;
+    return row;
+  }));
+  $('transfer-bank').hidden = status !== 'draft';
+  $('transfer-account').textContent = [transfer.bank, transfer.holder, 'Alias ' + transfer.alias, 'CBU ' + transfer.cbu].join(' · ');
+  $('copy-alias').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(transfer.alias);
+      note.textContent = 'Alias copiado.';
+    } catch {
+      note.textContent = 'Copiá el alias ' + transfer.alias + ' desde los datos de la cuenta.';
+    }
+  };
+  $('recheck').hidden = status !== 'pending';
+  const message = ['Hola, hice una transferencia por mi pedido de DATAFOTOS.',
+    'Pedido ' + order, 'Total ' + money.format(total) + ' ARS',
+    ...photos.slice(0, 8).map(({ title }) => '• ' + title),
+    ...(photos.length > 8 ? ['Y ' + (photos.length - 8) + ' fotos más en el pedido.'] : []),
+  ].join('\n');
+  const whatsapp = $('payment-whatsapp');
+  whatsapp.href = 'https://wa.me/' + transfer.whatsapp + '?text=' + encodeURIComponent(message);
+  whatsapp.hidden = status !== 'pending' && status !== 'rejected';
+
+  $('report-payment').onclick = async () => {
+    const button = $('report-payment');
+    button.disabled = true;
+    note.textContent = '';
+    try {
+      const result = await api('report&order=' + encodeURIComponent(order), { method: 'POST' });
+      await refresh();
+      if (result.status === 'pending') {
+        note.textContent = 'En WhatsApp, tocá «Enviar». Podés adjuntar el comprobante.';
+        location.assign(whatsapp.href);
+      }
+    } catch (error) {
+      note.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 
 async function watermark(file, logo) {
@@ -449,10 +521,111 @@ async function publish(file, album, logo) {
   }
 }
 
+function setupOrders() {
+  const panel = $('orders-panel');
+  const list = $('orders-list');
+  const status = $('orders-status');
+  const filter = $('orders-filter');
+  const more = $('orders-more');
+  const refresh = $('orders-refresh');
+  const labels = { pending: 'Pendiente', approved: 'Aprobado', rejected: 'Rechazado' };
+  const pageSize = 25;
+  let offset = 0;
+  let revision = 0;
+
+  function orderCard(order) {
+    const card = document.createElement('article');
+    card.className = 'order-card';
+    const title = document.createElement('h3');
+    title.textContent = 'Pedido ' + order.id.slice(0, 8).toUpperCase() + ' · ' + labels[order.status];
+    const summary = document.createElement('p');
+    summary.textContent = money.format(order.total) + ' ARS · ' + order.photos.length + ' foto(s) · '
+      + new Date(order.reported_at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
+    const photos = document.createElement('ul');
+    photos.replaceChildren(...order.photos.map((photo) => {
+      const row = document.createElement('li');
+      row.textContent = photo.title + ' · ' + photo.album;
+      return row;
+    }));
+    card.append(title, summary, photos);
+    if (order.status === 'pending') {
+      const actions = document.createElement('div');
+      actions.className = 'order-actions';
+      for (const [value, label] of [['approved', 'Aprobar'], ['rejected', 'Rechazar']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.onclick = async () => {
+          if (!window.confirm(value === 'approved'
+            ? '¿Confirmás que la transferencia de ' + money.format(order.total) + ' ingresó a Banco Nación?'
+            : '¿Confirmás que querés rechazar este pedido?')) return;
+          for (const action of actions.children) action.disabled = true;
+          try {
+            const rows = await supabase('/rest/v1/datafotos_transfer_orders?id=eq.' + order.id + '&status=eq.pending', {
+              method: 'PATCH', body: JSON.stringify({ status: value, reviewed_at: new Date().toISOString() }),
+              prefer: 'return=representation',
+            });
+            await loadOrders(true);
+            if (!panel.hidden) status.textContent = rows.length ? 'Pedido ' + labels[value].toLowerCase() + '.' : 'El pedido ya fue revisado.';
+          } catch (error) {
+            status.textContent = error.message;
+            for (const action of actions.children) action.disabled = false;
+          }
+        };
+        actions.append(button);
+      }
+      card.append(actions);
+    }
+    return card;
+  }
+
+  async function loadOrders(reset) {
+    const request = ++revision;
+    if (reset) {
+      offset = 0;
+      list.replaceChildren();
+    }
+    refresh.disabled = more.disabled = true;
+    status.textContent = 'Cargando pedidos…';
+    try {
+      const params = new URLSearchParams({
+        select: 'id,photos,total,status,reported_at', order: 'reported_at.desc,id.desc',
+        offset: String(offset), limit: String(pageSize),
+      });
+      if (filter.value !== 'all') params.set('status', 'eq.' + filter.value);
+      const rows = await supabase('/rest/v1/datafotos_transfer_orders?' + params);
+      if (request !== revision) return;
+      list.append(...rows.map(orderCard));
+      offset += rows.length;
+      more.hidden = rows.length < pageSize;
+      status.textContent = offset ? '' : 'No hay pedidos en este estado.';
+    } catch (error) {
+      if (request === revision) status.textContent = error.message;
+    } finally {
+      if (request === revision) refresh.disabled = more.disabled = false;
+    }
+  }
+
+  refresh.onclick = filter.onchange = () => loadOrders(true);
+  more.onclick = () => loadOrders(false);
+  return {
+    open() {
+      panel.hidden = false;
+      loadOrders(true);
+    },
+    close() {
+      revision += 1;
+      panel.hidden = true;
+      list.replaceChildren();
+    },
+  };
+}
+
 function showAdmin() {
   document.title = 'Cargar fotos | DATAFOTOS';
   $('admin').hidden = false;
   const status = $('admin-status');
+  const orders = setupOrders();
   const access = $('album-access');
   const modes = new Map();
   async function refreshAlbums() {
@@ -510,6 +683,7 @@ function showAdmin() {
       form.hidden = true;
       $('upload').hidden = false;
       status.textContent = 'Sesión iniciada.';
+      orders.open();
       refreshAlbums().catch(() => { status.textContent = 'No se pudo cargar la lista de álbumes.'; });
     } catch (error) {
       accessToken = '';
@@ -522,6 +696,7 @@ function showAdmin() {
     accessToken = '';
     $('upload').hidden = true;
     access.hidden = true;
+    orders.close();
     $('login').hidden = false;
     status.textContent = 'Sesión cerrada.';
   };

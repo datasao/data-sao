@@ -6,8 +6,8 @@
   <title>DATAFOTOS | DATA SAO</title>
   <meta name="description" content="Galería de fotos deportivas de DATA SAO.">
   <link rel="icon" href="/favicon.svg">
-  <link rel="stylesheet" href="/datafotos/assets/site.css?v=album-access-1">
-  <script src="/datafotos/assets/site.js?v=checkout-return-1" defer></script>
+  <link rel="stylesheet" href="/datafotos/assets/site.css?v=transfer-1">
+  <script src="/datafotos/assets/site.js?v=transfer-1" defer></script>
 </head>
 <body>
   <header><nav>
@@ -23,6 +23,17 @@
       <div id="receipt" class="panel" hidden>
         <h2>Tu compra</h2>
         <p id="receipt-status" role="status"></p>
+        <div id="transfer-details" hidden>
+          <p id="transfer-reference"></p>
+          <ul id="transfer-photos"></ul>
+          <div id="transfer-bank" hidden>
+            <p id="transfer-account"></p>
+            <button id="copy-alias" type="button">Copiar alias</button>
+            <button id="report-payment" type="button">Ya pagué</button>
+          </div>
+          <a id="payment-whatsapp" class="button" target="_blank" rel="noopener" hidden>Enviar aviso por WhatsApp</a>
+          <p id="transfer-note" role="status"></p>
+        </div>
         <ul id="downloads" class="cart-list"></ul>
         <button id="recheck" type="button">Volver a verificar</button>
       </div>
@@ -30,7 +41,7 @@
         <h2 id="cart-heading">Carrito</h2>
         <ul id="cart-items" class="cart-list"></ul>
         <p id="cart-total" role="status"></p>
-        <button id="checkout" type="button" disabled>Pagar con Mercado Pago</button>
+        <button id="checkout" type="button" disabled>Pagar por transferencia</button>
         <p id="cart-error" role="alert"></p>
       </section>
       <dialog id="photo-view" aria-labelledby="photo-title">
@@ -42,6 +53,7 @@
         <button id="viewer-select" type="button"></button>
         <a id="viewer-download" class="button" hidden>Descargar foto</a>
       </dialog>
+      <p id="recent-purchase" hidden><a>Volver a mi último pedido</a></p>
       <p id="gallery-status" role="status"></p>
       <div id="photos" class="grid"></div>
       <button id="more" type="button" hidden>Ver más</button>
@@ -72,6 +84,21 @@
         </label>
         <button>Guardar tipo de álbum</button>
       </form>
+      <section id="orders-panel" class="panel" hidden>
+        <h2>Pedidos y ventas</h2>
+        <label>Estado
+          <select id="orders-filter">
+            <option value="pending">Pendientes de revisión</option>
+            <option value="approved">Ventas aprobadas</option>
+            <option value="rejected">Rechazados</option>
+            <option value="all">Todos los pedidos informados</option>
+          </select>
+        </label>
+        <button id="orders-refresh" type="button">Actualizar pedidos</button>
+        <p id="orders-status" role="status"></p>
+        <div id="orders-list"></div>
+        <button id="orders-more" type="button" hidden>Ver más pedidos</button>
+      </section>
       <p id="admin-status" role="status"></p>
       <ul id="upload-results"></ul>
     </section>

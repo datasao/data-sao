@@ -41,3 +41,8 @@ dialog::backdrop{background:#101a17b8}
 .album-card h3{margin:0 0 5px;overflow-wrap:anywhere}
 .album-card p{color:#405550}
 select{font:inherit;padding:9px 12px;border-radius:7px;border:1px solid #aabbb2;background:white;color:inherit}
+
+.order-card{border-top:1px solid #dce3dc;padding:14px 0;overflow-wrap:anywhere}
+.order-card h3,.order-card p{margin:0 0 8px}
+.order-actions{display:flex;flex-wrap:wrap;gap:8px}
+#transfer-account,#transfer-reference{overflow-wrap:anywhere}

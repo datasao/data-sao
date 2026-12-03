@@ -16,10 +16,30 @@ async function json(url, options = {}) {
   return response.json();
 }
 
-function mercado(path, body) {
+function mercado(path) {
   return json('https://api.mercadopago.com' + path, {
-    headers: { Authorization: 'Bearer ' + process.env.DATAFOTOS_MERCADOPAGO_TOKEN, 'Content-Type': 'application/json' },
-    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    headers: { Authorization: 'Bearer ' + process.env.DATAFOTOS_MERCADOPAGO_TOKEN },
+  });
+}
+
+const transfer = {
+  bank: 'Banco Nación',
+  holder: 'AMARILLO PEDRO ARGENTINO',
+  alias: 'DATA.SAO',
+  cbu: '0110461930046104111533',
+  whatsapp: '5492920307334',
+};
+
+function transferOrders(query = '', method = 'GET', body) {
+  return json(store + '/rest/v1/datafotos_transfer_orders' + query, {
+    method,
+    headers: {
+      apikey: publishableKey,
+      'x-datafotos-key': process.env.DATAFOTOS_DELIVERY_KEY,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
 
@@ -27,11 +47,20 @@ function signature(value) {
   return createHmac('sha256', process.env.DATAFOTOS_DELIVERY_KEY).update(value).digest('hex');
 }
 
+function readCookie(req, name) {
+  const prefix = name + '=';
+  return (req.headers.cookie || '').split(';').map((value) => value.trim())
+    .find((value) => value.startsWith(prefix))?.slice(prefix.length) || '';
+}
+
+function transferAccess(req, order) {
+  const proof = readCookie(req, 'dft_' + order);
+  if (!/^[0-9a-f]{64}$/.test(proof)) return false;
+  return timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(signature('transfer.' + order), 'hex'));
+}
+
 function receiptPhotos(req, order) {
-  const prefix = 'df_' + order + '=';
-  const cookie = (req.headers.cookie || '').split(';').map((value) => value.trim())
-    .find((value) => value.startsWith(prefix));
-  const [selection, proof] = (cookie?.slice(prefix.length) || '').split('.');
+  const [selection, proof] = readCookie(req, 'df_' + order).split('.');
   if (!/^[0-9a-f]{64}$/.test(proof || '')) return null;
   const ids = selection.split(',');
   if (!validSelection(ids)) return null;
@@ -148,7 +177,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   const { action, order } = req.query;
   if (action === 'panel' && req.method === 'GET') return res.redirect(302, '/datafotos?panel=1');
-  const active = Boolean(process.env.DATAFOTOS_MERCADOPAGO_TOKEN && process.env.DATAFOTOS_DELIVERY_KEY);
+  const active = Boolean(process.env.DATAFOTOS_DELIVERY_KEY);
   if (action === 'config' && req.method === 'GET') return res.json({ active, price, cartLimit });
   try {
     if (['free', 'preview'].includes(action) && req.method === 'GET') {
@@ -171,27 +200,50 @@ export default async function handler(req, res) {
       if ((await freeAlbums(photos)).size) {
         return res.status(409).json({ error: 'Hay fotos de un álbum gratuito en tu carrito. Quitalas y descargalas desde su álbum.' });
       }
-      const selection = ids.join(',');
       const reference = randomUUID();
-      const back = origin + '/datafotos?compra=' + reference;
-      const preference = await mercado('/checkout/preferences', {
-        items: photos.map((photo) => ({
-          id: photo.id, title: ('DATAFOTOS · ' + photo.title).slice(0, 200), quantity: 1,
-          currency_id: 'ARS', unit_price: price,
-        })),
-        external_reference: reference,
-        back_urls: { success: back, failure: back, pending: back },
-        auto_return: 'approved',
+      const items = photos.map(({ id, title, album }) => ({ id, title, album }));
+      await transferOrders('', 'POST', { id: reference, photos: items, total: items.length * price });
+      res.setHeader('Set-Cookie', 'dft_' + reference + '=' + signature('transfer.' + reference)
+        + '; Path=/; Max-Age=15552000; HttpOnly; Secure; SameSite=Lax');
+      return res.json({ url: '/datafotos?compra=' + reference });
+    }
+
+    if (action === 'report' && req.method === 'POST') {
+      if (req.headers.origin !== origin) return res.status(403).json({ error: 'Origen inválido.' });
+      if (typeof order !== 'string' || !uuid.test(order) || !transferAccess(req, order)) {
+        return res.status(403).json({ error: 'Abrí el pedido desde el navegador donde lo creaste.' });
+      }
+      const query = '?id=eq.' + order;
+      const [updated] = await transferOrders(query + '&status=eq.draft', 'PATCH', {
+        status: 'pending', reported_at: new Date().toISOString(),
       });
-      const url = new URL(preference.init_point);
-      if (url.protocol !== 'https:' || url.hostname !== 'www.mercadopago.com.ar') throw new Error('Checkout inválido');
-      res.setHeader('Set-Cookie', 'df_' + reference + '=' + selection + '.' + signature(reference + '.' + selection)
-        + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax');
-      return res.json({ url: url.href });
+      const [current] = updated ? [updated] : await transferOrders(query);
+      if (!current) return res.status(404).json({ error: 'Pedido no encontrado.' });
+      return res.json({ status: current.status });
     }
 
     if (['status', 'download'].includes(action) && req.method === 'GET') {
       if (typeof order !== 'string' || !uuid.test(order)) return res.status(400).json({ error: 'Compra inválida.' });
+      if (transferAccess(req, order)) {
+        const [purchase] = await transferOrders('?id=eq.' + order);
+        if (!purchase) return res.status(404).json({ error: 'Pedido no encontrado.' });
+        if (action === 'status') {
+          return res.json({
+            method: 'transfer', status: purchase.status, paid: purchase.status === 'approved',
+            photos: purchase.photos, total: purchase.total, transfer,
+          });
+        }
+        if (purchase.status !== 'approved') {
+          return res.status(403).json({ error: 'El pedido todavía no fue aprobado.' });
+        }
+        const id = req.query.photo ?? (purchase.photos.length === 1 ? purchase.photos[0].id : null);
+        if (!purchase.photos.some((photo) => photo.id === id)) {
+          return res.status(403).json({ error: 'La foto no pertenece a esta compra.' });
+        }
+        const [photo] = await getPhotos([id]);
+        if (!photo) return res.status(404).json({ error: 'Foto no encontrada.' });
+        return await deliverPhoto(photo, res, 'paid');
+      }
       const ids = receiptPhotos(req, order);
       if (!ids) return res.status(403).json({ error: 'Abrí la compra desde el navegador en el que pagaste.' });
       const id = req.query.photo ?? (ids.length === 1 ? ids[0] : null);
