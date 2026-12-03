@@ -1,6 +1,7 @@
 const base = 'https://lpkcmoudvhjbwfukdtdf.supabase.co';
 const apiKey = 'sb_publishable_emLytH99mLLaKr1Dg-lEZw_ujkpLclo';
 const $ = (id) => document.getElementById(id);
+const maxPhotoSize = 25 * 1024 * 1024;
 const supported = new Set(['image/jpeg', 'image/png', 'image/webp']);
 let accessToken = '';
 
@@ -323,8 +324,76 @@ async function watermark(file, logo) {
   }
 }
 
+async function convertCr2(file) {
+  if (!file.size || file.size > 64 * 1024 * 1024) {
+    throw new Error('Usá un archivo CR2 de hasta 64 MB.');
+  }
+
+  const assets = location.origin + '/datafotos/raw/0.1.1/';
+  const worker = new Worker(assets + 'worker.js');
+  let sequence = 0;
+  function run(type, payload = {}, transfer = []) {
+    return new Promise((resolve, reject) => {
+      const id = ++sequence;
+      const timeout = setTimeout(() => reject(new Error('Tiempo de conversión agotado.')), 90000);
+      worker.onmessage = ({ data }) => {
+        if (data.id !== id) return;
+        clearTimeout(timeout);
+        if (data.type === 'error') reject(new Error(data.error));
+        else resolve(data.result);
+      };
+      worker.onerror = () => {
+        clearTimeout(timeout);
+        reject(new Error('Error al iniciar el conversor.'));
+      };
+      worker.postMessage({ id, type, ...payload }, transfer);
+    });
+  }
+
+  let pixels;
+  try {
+    await run('init', { coreUrl: assets + 'rawconvert-core.js', wasmUrl: assets + 'rawconvert-core.wasm' });
+    const data = await file.arrayBuffer();
+    pixels = await run('convert', { data, filename: file.name }, [data]);
+  } catch {
+    throw new Error('No se pudo procesar el CR2. Verificá el archivo o intentá de nuevo.');
+  } finally {
+    worker.terminate();
+  }
+
+  const { width, height, colors, bitsPerSample, data } = pixels;
+  if (!width || !height || colors !== 3 || bitsPerSample !== 8 || data.length !== width * height * 3) {
+    throw new Error('El CR2 devolvió una imagen incompatible.');
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  try {
+    const context = canvas.getContext('2d');
+    const image = context.createImageData(width, height);
+    for (let rgb = 0, rgba = 0; rgb < data.length; rgb += 3, rgba += 4) {
+      image.data[rgba] = data[rgb];
+      image.data[rgba + 1] = data[rgb + 1];
+      image.data[rgba + 2] = data[rgb + 2];
+      image.data[rgba + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+    const jpeg = (quality) => new Promise((resolve, reject) => canvas.toBlob(
+      (blob) => blob?.type === 'image/jpeg' ? resolve(blob) : reject(new Error('No se pudo generar el JPG.')),
+      'image/jpeg', quality,
+    ));
+    let blob = await jpeg(0.96);
+    if (blob.size > maxPhotoSize) blob = await jpeg(0.90);
+    if (blob.size > maxPhotoSize) throw new Error('El JPG generado supera los 25 MB.');
+    return new File([blob], file.name.replace(/\.cr2$/i, '.jpg'), { type: 'image/jpeg' });
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 async function publish(file, album, logo) {
-  if (!supported.has(file.type) || !file.size || file.size > 25 * 1024 * 1024) {
+  if (/\.cr2$/i.test(file.name)) file = await convertCr2(file);
+  if (!supported.has(file.type) || !file.size || file.size > maxPhotoSize) {
     throw new Error('Usá un JPG, PNG o WebP de hasta 25 MB.');
   }
   const id = crypto.randomUUID();

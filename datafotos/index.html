@@ -7,7 +7,7 @@
   <meta name="description" content="Galería de fotos deportivas de DATA SAO.">
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/datafotos/assets/site.css?v=album-access-1">
-  <script src="/datafotos/assets/site.js?v=album-access-1" defer></script>
+  <script src="/datafotos/assets/site.js?v=cr2-1" defer></script>
 </head>
 <body>
   <header><nav>
@@ -59,8 +59,8 @@
         <label>Tipo de álbum
           <select name="access"><option value="paid">Pago · $1.000 ARS por foto</option><option value="free">Gratuito · descarga directa</option></select>
         </label>
-        <label>Fotos originales <input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp" required></label>
-        <p>JPG, PNG o WebP. Hasta 25 MB por foto. La galería publica la vista previa con el logo repetido y guarda el original en privado.</p>
+        <label>Fotos originales <input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp,.cr2" required></label>
+        <p>JPG, PNG y WebP de hasta 25 MB. Los archivos Canon CR2 de hasta 64 MB se convierten a JPG en tu navegador. La galería muestra la vista previa con el logo repetido.</p>
         <button>Procesar y publicar</button>
         <button id="logout" type="button">Cerrar sesión</button>
       </form>

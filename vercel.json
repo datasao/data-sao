@@ -8,6 +8,9 @@
       "schedule": "0 11 * * *"
     }
   ],
+  "functions": {
+    "api/datafotos-raw.js": { "includeFiles": "node_modules/rawconvert-wasm/dist/**" }
+  },
   "routes": [
     {
       "src": "/iptv\\.m3u",
@@ -164,6 +167,10 @@
     {
       "src": "/datafotos/assets/(site\\.(css|js))",
       "dest": "/datafotos/$1"
+    },
+    {
+      "src": "/datafotos/raw/0\\.1\\.1/(worker\\.js|rawconvert-core\\.(?:js|wasm))",
+      "dest": "/api/datafotos-raw?asset=$1"
     },
     {
       "src": "/api/datafotos",

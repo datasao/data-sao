@@ -2,6 +2,7 @@
   "name": "data-sao",
   "private": true,
   "dependencies": {
+    "rawconvert-wasm": "0.1.1",
     "sharp": "0.34.5"
   }
 }
