@@ -155,7 +155,7 @@
     },
     {
       "src": "/datafotos/admin/?",
-      "dest": "/datafotos/index.html"
+      "dest": "/api/datafotos?action=panel"
     },
     {
       "src": "/datafotos/?",

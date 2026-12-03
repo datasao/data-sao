@@ -52,6 +52,7 @@ function isPaid(payment, order) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   const { action, order } = req.query;
+  if (action === 'panel' && req.method === 'GET') return res.redirect(302, '/datafotos?panel=1');
   const active = Boolean(process.env.DATAFOTOS_MERCADOPAGO_TOKEN && process.env.DATAFOTOS_DELIVERY_KEY);
   if (action === 'config' && req.method === 'GET') return res.json({ active, price });
   if (!active) return res.status(503).json({ error: 'Las compras todavía no están habilitadas.' });

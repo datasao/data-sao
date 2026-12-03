@@ -223,5 +223,5 @@ function showAdmin() {
   };
 }
 
-if (/\/admin\/?$/.test(location.pathname)) showAdmin();
+if (new URLSearchParams(location.search).get('panel') === '1') showAdmin();
 else showGallery();
