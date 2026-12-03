@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DATAFOTOS | DATA SAO</title>
+  <meta name="description" content="Galería de fotos deportivas de DATA SAO.">
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/datafotos/assets/site.css">
+  <script src="/datafotos/assets/site.js" defer></script>
+</head>
+<body>
+  <header><nav>
+    <a href="/" aria-label="Volver a DATA SAO"><img src="/imagenes/logodata.png" alt="DATA SAO"></a>
+    <a href="/datafotos">DATAFOTOS</a>
+  </nav></header>
+  <main>
+    <h1>DATAFOTOS</h1>
+    <section id="gallery" aria-label="Galería" hidden>
+      <p>Elegí tu foto y descargá el archivo original sin marcas. <strong>$1.000 ARS por foto.</strong></p>
+      <div id="receipt" class="panel" hidden>
+        <h2>Tu compra</h2>
+        <p id="receipt-status" role="status"></p>
+        <a id="download" class="button" hidden>Descargar original</a>
+        <button id="recheck" type="button">Volver a verificar</button>
+      </div>
+      <p id="gallery-status" role="status"></p>
+      <div id="photos" class="grid"></div>
+      <button id="more" type="button" hidden>Ver más fotos</button>
+    </section>
+    <section id="admin" aria-label="Administración" hidden>
+      <form id="login" class="panel">
+        <h2>Ingresá para cargar fotos</h2>
+        <label>Correo <input name="email" type="email" autocomplete="username" required></label>
+        <label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label>
+        <button>Ingresar</button>
+      </form>
+      <form id="upload" class="panel" hidden>
+        <h2>Cargar un álbum</h2>
+        <label>Nombre del evento <input name="album" required maxlength="100" placeholder="Ej. Talleres vs. Independiente"></label>
+        <label>Fotos originales <input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp" required></label>
+        <p>JPG, PNG o WebP. Hasta 25 MB por foto. La galería publica la vista previa con el logo repetido y guarda el original en privado.</p>
+        <button>Procesar y publicar</button>
+        <button id="logout" type="button">Cerrar sesión</button>
+      </form>
+      <p id="admin-status" role="status"></p>
+      <ul id="upload-results"></ul>
+    </section>
+  </main>
+</body>
+</html>

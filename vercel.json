@@ -154,6 +154,25 @@
       "dest": "/imagenes/icono-datasao.svg"
     },
     {
+      "src": "/datafotos/admin/?",
+      "headers": {
+        "X-Robots-Tag": "noindex, nofollow"
+      },
+      "dest": "/datafotos/index.html"
+    },
+    {
+      "src": "/datafotos/?",
+      "dest": "/datafotos/index.html"
+    },
+    {
+      "src": "/datafotos/assets/(site\\.(css|js))",
+      "dest": "/datafotos/$1"
+    },
+    {
+      "src": "/api/datafotos",
+      "dest": "/api/datafotos"
+    },
+    {
       "src": "/(.*)",
       "dest": "https://data-sao-futbol.fransilver.chatgpt.site/$1"
     }
