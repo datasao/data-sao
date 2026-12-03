@@ -21,49 +21,148 @@ async function api(action, options) {
   return result;
 }
 
-async function buy(id, button) {
-  button.disabled = true;
+const cartKey = 'datafotos-cart';
+const money = new Intl.NumberFormat('es-AR', {
+  style: 'currency', currency: 'ARS', maximumFractionDigits: 0,
+});
+
+function savedCart() {
   try {
-    const result = await api('buy', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: id }),
-    });
-    location.assign(result.url);
-  } catch (error) {
-    $('gallery-status').textContent = error.message;
-    button.disabled = false;
+    const items = JSON.parse(localStorage.getItem(cartKey) || '[]');
+    return new Map(items.filter(({ id, title }) =>
+      typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id) && typeof title === 'string',
+    ).map((photo) => [photo.id, photo]));
+  } catch {
+    return new Map();
   }
 }
 
-function photoCard(photo, active) {
-  const card = document.createElement('article');
-  card.className = 'card';
-  const image = new Image();
-  image.src = base + '/storage/v1/object/public/datafotos-previews/' + photo.id + '.webp';
-  image.alt = photo.title;
-  image.loading = 'lazy';
-  const details = document.createElement('div');
-  const title = document.createElement('h2');
-  title.textContent = photo.title;
-  const album = document.createElement('p');
-  album.textContent = photo.album;
-  const button = document.createElement('button');
-  button.textContent = active ? 'Comprar · $1.000 ARS' : 'Compras próximamente';
-  button.disabled = !active;
-  button.onclick = () => buy(photo.id, button);
-  details.append(title, album, button);
-  card.append(image, details);
-  return card;
+function previewUrl(id) {
+  return base + '/storage/v1/object/public/datafotos-previews/' + id + '.webp';
 }
 
 async function showGallery() {
   $('gallery').hidden = false;
-  const config = await api('config').catch(() => ({ active: false }));
+  const config = await api('config').catch(() => ({ active: false, price: 1000, cartLimit: 60 }));
+  const cart = savedCart();
+  const selections = new Map();
+  let viewing;
+  let paying = false;
+
+  function setSelectionLabel(button, photo) {
+    const selected = cart.has(photo.id);
+    button.textContent = selected ? 'Quitar del carrito' : 'Agregar al carrito';
+    button.setAttribute('aria-pressed', String(selected));
+    button.disabled = !config.active || paying;
+  }
+
+  function paintCart() {
+    try { localStorage.setItem(cartKey, JSON.stringify([...cart.values()])); } catch {}
+    $('cart-items').replaceChildren(...[...cart.values()].map((photo) => {
+      const row = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = photo.title;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Quitar';
+      remove.setAttribute('aria-label', 'Quitar ' + photo.title + ' del carrito');
+      remove.disabled = paying;
+      remove.onclick = () => toggle(photo);
+      row.append(name, remove);
+      return row;
+    }));
+    $('cart-total').textContent = cart.size
+      ? cart.size + (cart.size === 1 ? ' foto' : ' fotos') + ' · Total ' + money.format(cart.size * config.price) + ' ARS'
+      : 'Tu carrito está vacío.';
+    $('checkout').disabled = !config.active || !cart.size || paying;
+    for (const [id, button] of selections) setSelectionLabel(button, { id });
+    if (viewing) setSelectionLabel($('viewer-select'), viewing);
+  }
+
+  function toggle(photo) {
+    if (paying) return;
+    $('cart-error').textContent = '';
+    if (cart.has(photo.id)) cart.delete(photo.id);
+    else if (cart.size < config.cartLimit) cart.set(photo.id, { id: photo.id, title: photo.title });
+    else {
+      $('cart-error').textContent = 'Podés comprar hasta ' + config.cartLimit + ' fotos por operación.';
+      return;
+    }
+    paintCart();
+  }
+
+  function openPreview(photo) {
+    viewing = photo;
+    $('photo-title').textContent = photo.title;
+    $('photo-large').src = previewUrl(photo.id);
+    $('photo-large').alt = photo.title + ' con marca de agua';
+    setSelectionLabel($('viewer-select'), photo);
+    $('photo-view').showModal();
+  }
+
+  $('viewer-select').onclick = () => { if (viewing) toggle(viewing); };
+  $('photo-view').addEventListener('close', () => { viewing = null; });
+  $('checkout').onclick = async () => {
+    paying = true;
+    $('cart-error').textContent = '';
+    paintCart();
+    try {
+      const result = await api('buy', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photos: [...cart.keys()] }),
+      });
+      location.assign(result.url);
+    } catch (error) {
+      $('cart-error').textContent = error.message;
+      paying = false;
+      paintCart();
+    }
+  };
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      paying = false;
+      paintCart();
+    }
+  });
+
+  function photoCard(photo) {
+    const card = document.createElement('article');
+    card.className = 'card';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'preview-button';
+    open.setAttribute('aria-label', 'Ver en grande: ' + photo.title);
+    open.onclick = () => openPreview(photo);
+    const image = new Image();
+    image.src = previewUrl(photo.id);
+    image.alt = photo.title;
+    image.loading = 'lazy';
+    const label = document.createElement('span');
+    label.textContent = 'Ver en grande';
+    open.append(image, label);
+    const details = document.createElement('div');
+    const title = document.createElement('h2');
+    title.textContent = photo.title;
+    const album = document.createElement('p');
+    album.textContent = photo.album;
+    const button = document.createElement('button');
+    button.type = 'button';
+    setSelectionLabel(button, photo);
+    button.onclick = () => toggle(photo);
+    selections.set(photo.id, button);
+    details.append(title, album, button);
+    card.append(open, details);
+    return card;
+  }
+
+  if (!config.active) $('cart-error').textContent = 'Las compras no están disponibles en este momento.';
+  paintCart();
   let offset = 0;
   async function load() {
     $('more').disabled = true;
     try {
       const rows = await supabase('/rest/v1/datafotos_photos?select=id,title,album&order=created_at.desc,id.desc&limit=48&offset=' + offset);
-      $('photos').append(...rows.map((row) => photoCard(row, config.active)));
+      $('photos').append(...rows.map(photoCard));
       $('gallery-status').textContent = offset || rows.length ? '' : 'Todavía no hay fotos publicadas.';
       offset += rows.length;
       $('more').hidden = rows.length < 48;
@@ -80,12 +179,22 @@ async function showGallery() {
     const check = async () => {
       $('recheck').disabled = true;
       $('receipt-status').textContent = 'Verificando el pago…';
+      $('downloads').replaceChildren();
       try {
         const query = '&order=' + encodeURIComponent(order);
-        const { paid } = await api('status' + query);
+        const { paid, photos = [] } = await api('status' + query);
         $('receipt-status').textContent = paid ? 'Pago confirmado.' : 'El pago todavía no está confirmado.';
-        $('download').hidden = !paid;
-        $('download').href = '/api/datafotos?action=download' + query;
+        $('downloads').replaceChildren(...photos.map((photo) => {
+          cart.delete(photo.id);
+          const row = document.createElement('li');
+          const link = document.createElement('a');
+          link.className = 'button';
+          link.textContent = 'Descargar ' + photo.title;
+          link.href = '/api/datafotos?action=download' + query + '&photo=' + encodeURIComponent(photo.id);
+          row.append(link);
+          return row;
+        }));
+        if (paid) paintCart();
       } catch (error) {
         $('receipt-status').textContent = error.message;
       } finally {

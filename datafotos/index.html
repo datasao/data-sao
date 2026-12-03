@@ -6,8 +6,8 @@
   <title>DATAFOTOS | DATA SAO</title>
   <meta name="description" content="Galería de fotos deportivas de DATA SAO.">
   <link rel="icon" href="/favicon.svg">
-  <link rel="stylesheet" href="/datafotos/assets/site.css">
-  <script src="/datafotos/assets/site.js" defer></script>
+  <link rel="stylesheet" href="/datafotos/assets/site.css?v=cart-1">
+  <script src="/datafotos/assets/site.js?v=cart-1" defer></script>
 </head>
 <body>
   <header><nav>
@@ -17,13 +17,28 @@
   <main>
     <h1>DATAFOTOS</h1>
     <section id="gallery" aria-label="Galería" hidden>
-      <p>Elegí tu foto y descargá el archivo original sin marcas. <strong>$1.000 ARS por foto.</strong></p>
+      <p>Elegí tus fotos y descargá los archivos originales sin marcas. <strong>$1.000 ARS por foto.</strong></p>
       <div id="receipt" class="panel" hidden>
         <h2>Tu compra</h2>
         <p id="receipt-status" role="status"></p>
-        <a id="download" class="button" hidden>Descargar original</a>
+        <ul id="downloads" class="cart-list"></ul>
         <button id="recheck" type="button">Volver a verificar</button>
       </div>
+      <section class="panel" id="cart" aria-labelledby="cart-heading">
+        <h2 id="cart-heading">Carrito</h2>
+        <ul id="cart-items" class="cart-list"></ul>
+        <p id="cart-total" role="status"></p>
+        <button id="checkout" type="button" disabled>Pagar con Mercado Pago</button>
+        <p id="cart-error" role="alert"></p>
+      </section>
+      <dialog id="photo-view" aria-labelledby="photo-title">
+        <div class="viewer-heading">
+          <h2 id="photo-title"></h2>
+          <form method="dialog"><button type="submit">Cerrar</button></form>
+        </div>
+        <img id="photo-large" alt="">
+        <button id="viewer-select" type="button"></button>
+      </dialog>
       <p id="gallery-status" role="status"></p>
       <div id="photos" class="grid"></div>
       <button id="more" type="button" hidden>Ver más fotos</button>
