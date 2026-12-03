@@ -258,14 +258,30 @@ async function showGallery() {
   const order = new URLSearchParams(location.search).get('compra');
   if (order) {
     $('receipt').hidden = false;
+    let retryTimer;
+    let retries = 0;
+    let autoDownloadStarted = false;
     const check = async () => {
+      clearTimeout(retryTimer);
       $('recheck').disabled = true;
       $('receipt-status').textContent = 'Verificando el pago…';
       $('downloads').replaceChildren();
       try {
         const query = '&order=' + encodeURIComponent(order);
         const { paid, photos = [] } = await api('status' + query);
-        $('receipt-status').textContent = paid ? 'Pago confirmado.' : 'El pago todavía no está confirmado.';
+        if (!paid) {
+          if (retries < 4) {
+            retries += 1;
+            $('receipt-status').textContent = 'Esperando la confirmación de Mercado Pago…';
+            retryTimer = setTimeout(check, 3500);
+          } else {
+            $('receipt-status').textContent = 'El pago todavía no está confirmado. Podés volver a verificarlo.';
+          }
+          return;
+        }
+        $('receipt-status').textContent = photos.length
+          ? 'Pago confirmado. Tus fotos están listas para descargar.'
+          : 'Pago confirmado. No encontramos las fotos de esta compra.';
         $('downloads').replaceChildren(...photos.map((photo) => {
           cart.delete(photo.id);
           const row = document.createElement('li');
@@ -276,14 +292,33 @@ async function showGallery() {
           row.append(link);
           return row;
         }));
-        if (paid) paintCart();
+        paintCart();
+        if (photos.length === 1 && !autoDownloadStarted) {
+          autoDownloadStarted = true;
+          const downloadKey = 'datafotos-auto-download:' + order;
+          try {
+            if (sessionStorage.getItem(downloadKey)) return;
+            sessionStorage.setItem(downloadKey, '1');
+          } catch {
+            // Keep the manual link available when storage is unavailable.
+          }
+          const frame = document.createElement('iframe');
+          frame.hidden = true;
+          frame.title = 'Descarga de DATAFOTOS';
+          frame.src = $('downloads').querySelector('a').href;
+          $('receipt').append(frame);
+          $('receipt-status').textContent = 'Pago confirmado. Si la descarga no empieza sola, tocá el botón de descarga.';
+        }
       } catch (error) {
         $('receipt-status').textContent = error.message;
       } finally {
         $('recheck').disabled = false;
       }
     };
-    $('recheck').onclick = check;
+    $('recheck').onclick = () => {
+      retries = 0;
+      check();
+    };
     check();
   }
   await load();
