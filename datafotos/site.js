@@ -4,10 +4,11 @@ const $ = (id) => document.getElementById(id);
 const supported = new Set(['image/jpeg', 'image/png', 'image/webp']);
 let accessToken = '';
 
-async function supabase(path, { method = 'GET', body, mime = 'application/json' } = {}) {
+async function supabase(path, { method = 'GET', body, mime = 'application/json', prefer } = {}) {
   const headers = { apikey: apiKey };
   if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
   if (body) headers['Content-Type'] = mime;
+  if (prefer) headers.Prefer = prefer;
   const response = await fetch(base + path, { method, headers, body });
   if (!response.ok) throw new Error('No se pudo completar la operación (' + response.status + ').');
   const text = await response.text();
@@ -54,9 +55,27 @@ function albumCard(album) {
   name.textContent = album.album;
   const count = document.createElement('p');
   count.textContent = album.photo_count + (Number(album.photo_count) === 1 ? ' foto' : ' fotos');
+  if (album.is_free) count.append(' · Gratuito');
   details.append(name, count);
   card.append(cover, details);
   return card;
+}
+
+async function albumMode(album) {
+  const params = new URLSearchParams({ select: 'is_free', album: 'eq.' + album });
+  const rows = await supabase('/rest/v1/datafotos_album_modes?' + params);
+  return rows[0]?.is_free;
+}
+
+function setAlbumMode(album, isFree, replace) {
+  return supabase('/rest/v1/datafotos_album_modes?on_conflict=album', {
+    method: 'POST', body: JSON.stringify({ album, is_free: isFree }),
+    prefer: replace ? 'resolution=merge-duplicates' : 'resolution=ignore-duplicates',
+  });
+}
+
+function freeDownload(id) {
+  return '/api/datafotos?action=free&photo=' + encodeURIComponent(id);
 }
 
 async function showGallery() {
@@ -69,6 +88,18 @@ async function showGallery() {
     document.title = album + ' | DATAFOTOS';
   }
   $('more').textContent = album ? 'Ver más fotos' : 'Ver más álbumes';
+  let free = false;
+  if (album) {
+    try {
+      free = await albumMode(album) === true;
+    } catch {
+      $('gallery-status').textContent = 'No se pudo comprobar el tipo de álbum. Recargá para volver a intentar.';
+      return;
+    }
+    $('album-intro').textContent = free
+      ? 'Álbum gratuito. Descargá las fotos en tamaño completo con el logo de DATA SAO.'
+      : 'Elegí tus fotos. El archivo descargado lleva el logo de DATA SAO. $1.000 ARS por foto.';
+  }
   const config = await api('config').catch(() => ({ active: false, price: 1000, cartLimit: 60 }));
   const cart = savedCart();
   const selections = new Map();
@@ -100,7 +131,7 @@ async function showGallery() {
     $('cart-total').textContent = cart.size
       ? cart.size + (cart.size === 1 ? ' foto' : ' fotos') + ' · Total ' + money.format(cart.size * config.price) + ' ARS'
       : 'Tu carrito está vacío.';
-    $('cart').hidden = !album && !cart.size;
+    $('cart').hidden = (!album || free) && !cart.size;
     $('checkout').disabled = !config.active || !cart.size || paying;
     for (const [id, button] of selections) setSelectionLabel(button, { id });
     if (viewing) setSelectionLabel($('viewer-select'), viewing);
@@ -123,7 +154,10 @@ async function showGallery() {
     $('photo-title').textContent = photo.title;
     $('photo-large').src = previewUrl(photo.id);
     $('photo-large').alt = photo.title + ' con marca de agua';
-    setSelectionLabel($('viewer-select'), photo);
+    $('viewer-select').hidden = free;
+    $('viewer-download').hidden = !free;
+    if (free) $('viewer-download').href = freeDownload(photo.id);
+    else setSelectionLabel($('viewer-select'), photo);
     $('photo-view').showModal();
   }
 
@@ -172,11 +206,17 @@ async function showGallery() {
     title.textContent = photo.title;
     const album = document.createElement('p');
     album.textContent = photo.album;
-    const button = document.createElement('button');
-    button.type = 'button';
-    setSelectionLabel(button, photo);
-    button.onclick = () => toggle(photo);
-    selections.set(photo.id, button);
+    const button = document.createElement(free ? 'a' : 'button');
+    if (free) {
+      button.className = 'button';
+      button.href = freeDownload(photo.id);
+      button.textContent = 'Descargar foto';
+    } else {
+      button.type = 'button';
+      setSelectionLabel(button, photo);
+      button.onclick = () => toggle(photo);
+      selections.set(photo.id, button);
+    }
     details.append(title, album, button);
     card.append(open, details);
     return card;
@@ -197,7 +237,7 @@ async function showGallery() {
         params.set('order', 'created_at.desc,id.desc');
       } else {
         resource = 'datafotos_albums';
-        params.set('select', 'album,cover_id,photo_count');
+        params.set('select', 'album,cover_id,photo_count,is_free');
         params.set('order', 'updated_at.desc,album.asc');
       }
       const rows = await supabase('/rest/v1/' + resource + '?' + params);
@@ -308,6 +348,47 @@ function showAdmin() {
   document.title = 'Cargar fotos | DATAFOTOS';
   $('admin').hidden = false;
   const status = $('admin-status');
+  const access = $('album-access');
+  const modes = new Map();
+  async function refreshAlbums() {
+    const selected = access.elements.album.value;
+    const rows = await supabase('/rest/v1/datafotos_albums?select=album,is_free&order=updated_at.desc');
+    modes.clear();
+    access.elements.album.replaceChildren(...rows.map((row) => {
+      const option = document.createElement('option');
+      option.value = option.textContent = row.album;
+      modes.set(row.album, row.is_free);
+      return option;
+    }));
+    if (modes.has(selected)) access.elements.album.value = selected;
+    access.elements.album.onchange();
+    access.hidden = !rows.length;
+  }
+
+  access.elements.album.onchange = () => {
+    access.elements.access.value = modes.get(access.elements.album.value) ? 'free' : 'paid';
+  };
+  access.onsubmit = async (event) => {
+    event.preventDefault();
+    const album = access.elements.album.value;
+    const isFree = access.elements.access.value === 'free';
+    if (!album) return;
+    const save = access.querySelector('button');
+    save.disabled = true;
+    try {
+      await setAlbumMode(album, isFree, true);
+      await refreshAlbums();
+      status.textContent = 'Álbum actualizado: ' + (isFree ? 'gratuito.' : 'pago.');
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      save.disabled = false;
+    }
+  };
+  $('upload').elements.album.addEventListener('change', (event) => {
+    const known = modes.get(event.currentTarget.value.trim());
+    if (known !== undefined) $('upload').elements.access.value = known ? 'free' : 'paid';
+  });
   $('login').onsubmit = async (event) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -324,6 +405,7 @@ function showAdmin() {
       form.hidden = true;
       $('upload').hidden = false;
       status.textContent = 'Sesión iniciada.';
+      refreshAlbums().catch(() => { status.textContent = 'No se pudo cargar la lista de álbumes.'; });
     } catch (error) {
       accessToken = '';
       status.textContent = error.message;
@@ -334,6 +416,7 @@ function showAdmin() {
   $('logout').onclick = () => {
     accessToken = '';
     $('upload').hidden = true;
+    access.hidden = true;
     $('login').hidden = false;
     status.textContent = 'Sesión cerrada.';
   };
@@ -343,9 +426,16 @@ function showAdmin() {
     const files = [...form.elements.files.files];
     const album = form.elements.album.value.trim();
     if (!album || !files.length) return;
+    const isFree = form.elements.access.value === 'free';
     for (const element of form.elements) element.disabled = true;
     $('upload-results').replaceChildren();
     try {
+      const existing = modes.get(album);
+      if (existing !== undefined && existing !== isFree) {
+        throw new Error('El álbum ya existe con otro tipo. Cambialo en «Cambiar acceso de un álbum existente» o usá el mismo tipo.');
+      }
+      await setAlbumMode(album, isFree, false);
+      if ((await albumMode(album)) !== isFree) throw new Error('El tipo de álbum cambió. Revisalo antes de publicar.');
       const logo = new Image();
       logo.src = '/imagenes/logodata.png';
       await logo.decode();
@@ -364,8 +454,9 @@ function showAdmin() {
       }
       form.elements.files.value = '';
       status.textContent = published + ' de ' + files.length + ' fotos publicadas.';
-    } catch {
-      status.textContent = 'No se pudo preparar la marca de agua. Probá nuevamente.';
+      if (published) refreshAlbums().catch(() => {});
+    } catch (error) {
+      status.textContent = error.message || 'No se pudo preparar la carga.';
     } finally {
       for (const element of form.elements) element.disabled = false;
     }

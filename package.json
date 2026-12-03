@@ -1,0 +1,7 @@
+{
+  "name": "data-sao",
+  "private": true,
+  "dependencies": {
+    "sharp": "0.34.5"
+  }
+}

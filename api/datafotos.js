@@ -1,3 +1,5 @@
+import { pipeline } from 'node:stream/promises';
+import sharp from 'sharp';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const origin = 'https://data-sao.vercel.app';
@@ -43,11 +45,73 @@ function validSelection(ids) {
 }
 
 async function getPhotos(ids) {
-  const photos = await json(store + '/rest/v1/datafotos_photos?select=id,title,mime&id=in.(' + ids.join(',') + ')', {
+  const photos = await json(store + '/rest/v1/datafotos_photos?select=id,title,mime,album&id=in.(' + ids.join(',') + ')', {
     headers: { apikey: publishableKey },
   });
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
   return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
+async function freeAlbums(photos) {
+  const albums = [...new Set(photos.map((photo) => photo.album))];
+  const quoted = albums.map((album) => '"' + album.replace(/[\\"]/g, '\\$&') + '"');
+  const query = new URLSearchParams({ select: 'album', album: 'in.(' + quoted.join(',') + ')', is_free: 'eq.true' });
+  const rows = await json(store + '/rest/v1/datafotos_album_modes?' + query, { headers: { apikey: publishableKey } });
+  return new Set(rows.map((row) => row.album));
+}
+
+async function deliverPhoto(photo, res) {
+  const { id, mime } = photo;
+  const extension = extensions[mime];
+  if (!extension) return res.status(404).json({ error: 'Foto no encontrada.' });
+
+  const signed = await json(store + '/storage/v1/object/sign/datafotos-originals/' + id, {
+    method: 'POST',
+    headers: {
+      apikey: publishableKey,
+      'Content-Type': 'application/json',
+      'x-datafotos-key': process.env.DATAFOTOS_DELIVERY_KEY,
+    },
+    body: JSON.stringify({ expiresIn: 60 }),
+  });
+  const source = new URL('/storage/v1' + signed.signedURL, store);
+  if (source.origin !== store || source.pathname !== '/storage/v1/object/sign/datafotos-originals/' + id) {
+    throw new Error('Original inválido');
+  }
+
+  const [file, logo] = await Promise.all([
+    fetch(source, { signal: AbortSignal.timeout(15000) }),
+    fetch(origin + '/imagenes/logodata.png', { signal: AbortSignal.timeout(8000) }),
+  ]);
+  if (!file.ok || !logo.ok) throw new Error('Imagen no disponible');
+  const image = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 90000000 }).autoOrient();
+  const { width, height, autoOrient } = await image.metadata();
+  const oriented = autoOrient ?? { width, height };
+  const shortSide = Math.min(oriented.width, oriented.height);
+  const size = Math.max(1, Math.round(shortSide * 0.19));
+  const margin = Math.max(0, Math.round(shortSide * 0.025));
+  const mark = await sharp(Buffer.from(await logo.arrayBuffer())).trim().resize({
+    width: size, height: Math.max(1, Math.round(shortSide * 0.12)), fit: 'inside',
+  }).png().toBuffer({ resolveWithObject: true });
+
+  const padding = Math.floor(margin / 3);
+  const badgeWidth = mark.info.width + 2 * padding;
+  const badgeHeight = mark.info.height + 2 * padding;
+  const left = Math.max(0, oriented.width - badgeWidth - margin);
+  const top = Math.max(0, oriented.height - badgeHeight - margin);
+  const background = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${badgeWidth}" height="${badgeHeight}"><rect width="100%" height="100%" rx="${padding}" fill="#101715" opacity=".5"/></svg>`);
+  image.composite([
+    { input: background, left, top },
+    { input: mark.data, left: left + padding, top: top + padding },
+  ]);
+  if (extension === 'jpg') image.jpeg({ quality: 96, chromaSubsampling: '4:4:4' });
+  else if (extension === 'webp') image.webp({ quality: 96 });
+  else image.png();
+
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Content-Disposition', 'attachment; filename="DATAFOTOS-' + id.slice(0, 8) + '.' + extension + '"');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  await pipeline(image, res);
 }
 
 function isPaid(payment, order, total) {
@@ -64,15 +128,27 @@ export default async function handler(req, res) {
   if (action === 'panel' && req.method === 'GET') return res.redirect(302, '/datafotos?panel=1');
   const active = Boolean(process.env.DATAFOTOS_MERCADOPAGO_TOKEN && process.env.DATAFOTOS_DELIVERY_KEY);
   if (action === 'config' && req.method === 'GET') return res.json({ active, price, cartLimit });
-  if (!active) return res.status(503).json({ error: 'Las compras todavía no están habilitadas.' });
-
   try {
+    if (action === 'free' && req.method === 'GET') {
+      const id = req.query.photo;
+      if (typeof id !== 'string' || !uuid.test(id)) return res.status(400).json({ error: 'Foto inválida.' });
+      const [photo] = await getPhotos([id]);
+      if (!photo) return res.status(404).json({ error: 'Foto no encontrada.' });
+      if (!(await freeAlbums([photo])).has(photo.album)) {
+        return res.status(403).json({ error: 'Esta foto pertenece a un álbum pago.' });
+      }
+      return await deliverPhoto(photo, res);
+    }
+    if (!active) return res.status(503).json({ error: 'Las compras todavía no están habilitadas.' });
     if (action === 'buy' && req.method === 'POST') {
       if (req.headers.origin !== origin) return res.status(403).json({ error: 'Origen inválido.' });
       const ids = req.body?.photos ?? [req.body?.photo];
       if (!validSelection(ids)) return res.status(400).json({ error: 'Revisá la selección de fotos.' });
       const photos = await getPhotos(ids);
       if (photos.length !== ids.length) return res.status(404).json({ error: 'Alguna de las fotos ya no está disponible.' });
+      if ((await freeAlbums(photos)).size) {
+        return res.status(409).json({ error: 'Hay fotos de un álbum gratuito en tu carrito. Quitalas y descargalas desde su álbum.' });
+      }
       const selection = ids.join(',');
       const reference = randomUUID();
       const back = origin + '/datafotos?compra=' + reference;
@@ -116,26 +192,12 @@ export default async function handler(req, res) {
       if (!paid) return res.status(403).json({ error: 'El pago todavía no está confirmado.' });
 
       const [photo] = await getPhotos([id]);
-      if (!photo || !extensions[photo.mime]) return res.status(404).json({ error: 'Original no encontrado.' });
-      const filename = 'DATAFOTOS-' + id.slice(0, 8) + '.' + extensions[photo.mime];
-      const signed = await json(store + '/storage/v1/object/sign/datafotos-originals/' + id, {
-        method: 'POST',
-        headers: {
-          apikey: publishableKey,
-          'Content-Type': 'application/json',
-          'x-datafotos-key': process.env.DATAFOTOS_DELIVERY_KEY,
-        },
-        body: JSON.stringify({ expiresIn: 60 }),
-      });
-      const download = new URL('/storage/v1' + signed.signedURL, store);
-      if (download.origin !== store || !download.pathname.startsWith('/storage/v1/object/sign/datafotos-originals/')) {
-        throw new Error('Descarga inválida');
-      }
-      download.searchParams.set('download', filename);
-      return res.redirect(302, download.href);
+      if (!photo) return res.status(404).json({ error: 'Foto no encontrada.' });
+      return await deliverPhoto(photo, res);
     }
     return res.status(405).json({ error: 'Operación no disponible.' });
   } catch {
+    if (res.headersSent || res.destroyed) return;
     return res.status(502).json({ error: 'No se pudo completar la operación. Probá nuevamente.' });
   }
 }

@@ -6,8 +6,8 @@
   <title>DATAFOTOS | DATA SAO</title>
   <meta name="description" content="Galería de fotos deportivas de DATA SAO.">
   <link rel="icon" href="/favicon.svg">
-  <link rel="stylesheet" href="/datafotos/assets/site.css?v=albums-1">
-  <script src="/datafotos/assets/site.js?v=albums-1" defer></script>
+  <link rel="stylesheet" href="/datafotos/assets/site.css?v=album-access-1">
+  <script src="/datafotos/assets/site.js?v=album-access-1" defer></script>
 </head>
 <body>
   <header><nav>
@@ -19,7 +19,7 @@
     <section id="gallery" aria-label="Galería" hidden>
       <a id="album-back" href="/datafotos" hidden>Volver a los álbumes</a>
       <h2 id="gallery-heading">Álbumes</h2>
-      <p id="album-intro" hidden>Elegí tus fotos y descargá los archivos originales sin marcas. <strong>$1.000 ARS por foto.</strong></p>
+      <p id="album-intro" hidden></p>
       <div id="receipt" class="panel" hidden>
         <h2>Tu compra</h2>
         <p id="receipt-status" role="status"></p>
@@ -40,6 +40,7 @@
         </div>
         <img id="photo-large" alt="">
         <button id="viewer-select" type="button"></button>
+        <a id="viewer-download" class="button" hidden>Descargar foto</a>
       </dialog>
       <p id="gallery-status" role="status"></p>
       <div id="photos" class="grid"></div>
@@ -55,10 +56,21 @@
       <form id="upload" class="panel" hidden>
         <h2>Cargar un álbum</h2>
         <label>Nombre del evento <input name="album" required maxlength="100" placeholder="Ej. Talleres vs. Independiente"></label>
+        <label>Tipo de álbum
+          <select name="access"><option value="paid">Pago · $1.000 ARS por foto</option><option value="free">Gratuito · descarga directa</option></select>
+        </label>
         <label>Fotos originales <input name="files" type="file" multiple accept="image/jpeg,image/png,image/webp" required></label>
         <p>JPG, PNG o WebP. Hasta 25 MB por foto. La galería publica la vista previa con el logo repetido y guarda el original en privado.</p>
         <button>Procesar y publicar</button>
         <button id="logout" type="button">Cerrar sesión</button>
+      </form>
+      <form id="album-access" class="panel" hidden>
+        <h2>Cambiar acceso de un álbum existente</h2>
+        <label>Álbum <select name="album" required></select></label>
+        <label>Tipo de álbum
+          <select name="access"><option value="paid">Pago · $1.000 ARS por foto</option><option value="free">Gratuito · descarga directa</option></select>
+        </label>
+        <button>Guardar tipo de álbum</button>
       </form>
       <p id="admin-status" role="status"></p>
       <ul id="upload-results"></ul>
