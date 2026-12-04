@@ -175,7 +175,6 @@ async function showGallery() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ photos: [...cart.keys()] }),
       });
-      try { localStorage.setItem(recentOrderKey, result.url); } catch {}
       location.assign(result.url);
     } catch (error) {
       $('cart-error').textContent = error.message;
