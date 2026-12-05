@@ -2,7 +2,7 @@ import { pipeline } from 'node:stream/promises';
 import sharp from 'sharp';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
-const origin = 'https://data-sao.vercel.app';
+const origin = new URL(process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || 'https://data-sao.vercel.app').origin;
 const store = 'https://lpkcmoudvhjbwfukdtdf.supabase.co';
 const publishableKey = 'sb_publishable_emLytH99mLLaKr1Dg-lEZw_ujkpLclo';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
