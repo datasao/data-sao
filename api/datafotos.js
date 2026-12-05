@@ -114,19 +114,51 @@ async function photoImage(file) {
   return sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 90000000 }).autoOrient();
 }
 
+const previewCache = new Map();
+const activePreviews = new Map();
+const previewLanes = [Promise.resolve(), Promise.resolve()];
+let nextPreviewLane = 0;
+
+async function previewBytes(id, size) {
+  const key = id + ':' + size;
+  if (previewCache.has(key)) return previewCache.get(key);
+  if (activePreviews.has(key)) return activePreviews.get(key);
+
+  // Bound concurrent conversions to keep large originals within the hosting memory limit.
+  const lane = nextPreviewLane++ % previewLanes.length;
+  const job = previewLanes[lane].then(async () => {
+    const image = await photoImage(await fetchOriginal(id));
+    const bytes = await image
+      .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: size === 480 ? 74 : 84, effort: 1 })
+      .toBuffer();
+    if (size === 480) {
+      if (previewCache.size >= 128) previewCache.delete(previewCache.keys().next().value);
+      previewCache.set(key, bytes);
+    }
+    return bytes;
+  });
+  activePreviews.set(key, job);
+  previewLanes[lane] = job.catch(() => {});
+  try {
+    return await job;
+  } finally {
+    activePreviews.delete(key);
+  }
+}
+
 async function deliverPhoto(photo, res, mode) {
   const { id, mime } = photo;
   const extension = extensions[mime];
   if (!extension) return res.status(404).json({ error: 'Foto no encontrada.' });
 
-  const file = await fetchOriginal(id);
-  if (mode === 'preview') {
-    const image = await photoImage(file);
-    image.resize({ width: 1440, height: 1440, fit: 'inside', withoutEnlargement: true }).webp({ quality: 84 });
+  if (mode === 'preview' || mode === 'thumbnail') {
+    const bytes = await previewBytes(id, mode === 'thumbnail' ? 480 : 1440);
     res.setHeader('Content-Type', 'image/webp');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    return pipeline(image, res);
+    return res.end(bytes);
   }
+  const file = await fetchOriginal(id);
   const download = mode === 'free' ? await addCornerLogo(file, extension) : file.body;
   res.setHeader('Content-Type', mime);
   res.setHeader('Content-Disposition', 'attachment; filename="DATAFOTOS-' + id.slice(0, 8) + '.' + extension + '"');
@@ -182,7 +214,7 @@ export default async function handler(req, res) {
   const checkoutActive = active && Boolean(process.env.DATAFOTOS_MERCADOPAGO_TOKEN);
   if (action === 'config' && req.method === 'GET') return res.json({ active: checkoutActive, price, cartLimit });
   try {
-    if (['free', 'preview'].includes(action) && req.method === 'GET') {
+    if (['free', 'preview', 'thumbnail'].includes(action) && req.method === 'GET') {
       const id = req.query.photo;
       if (typeof id !== 'string' || !uuid.test(id)) return res.status(400).json({ error: 'Foto inválida.' });
       const [photo] = await getPhotos([id]);

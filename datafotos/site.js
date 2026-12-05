@@ -40,8 +40,8 @@ function savedCart() {
   }
 }
 
-function previewUrl(id, free) {
-  if (free) return '/api/datafotos?action=preview&photo=' + encodeURIComponent(id);
+function previewUrl(id, free, large = false) {
+  if (free) return '/api/datafotos?action=' + (large ? 'preview' : 'thumbnail') + '&photo=' + encodeURIComponent(id);
   return base + '/storage/v1/object/public/datafotos-previews/' + id + '.webp';
 }
 
@@ -103,7 +103,7 @@ async function showGallery() {
       ? 'Álbum gratuito. Descargá las fotos en tamaño completo con el logo de DATA SAO.'
       : 'Elegí tus fotos. La descarga viene sin marca de agua. $1.000 ARS por foto.';
   }
-  const config = await api('config').catch(() => ({ active: false, price: 1000, cartLimit: 60 }));
+  let config = { active: false, price: 1000, cartLimit: 60 };
   const cart = savedCart();
   const selections = new Map();
   let viewing;
@@ -155,7 +155,7 @@ async function showGallery() {
   function openPreview(photo) {
     viewing = photo;
     $('photo-title').textContent = photo.title;
-    $('photo-large').src = previewUrl(photo.id, free);
+    $('photo-large').src = previewUrl(photo.id, free, true);
     $('photo-large').alt = photo.title;
     $('viewer-select').hidden = free;
     $('viewer-download').hidden = !free;
@@ -225,13 +225,20 @@ async function showGallery() {
     return card;
   }
 
-  if (!config.active) $('cart-error').textContent = 'Las compras no están disponibles en este momento.';
   paintCart();
+  api('config').then((result) => {
+    config = result;
+    paintCart();
+    if (!config.active) $('cart-error').textContent = 'Las compras no están disponibles en este momento.';
+  }).catch(() => {
+    $('cart-error').textContent = 'Las compras no están disponibles en este momento.';
+  });
   let offset = 0;
+  const pageSize = free ? 18 : 48;
   async function load() {
     $('more').disabled = true;
     try {
-      const params = new URLSearchParams({ limit: '48', offset: String(offset) });
+      const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
       let resource;
       if (album) {
         resource = 'datafotos_photos';
@@ -248,7 +255,7 @@ async function showGallery() {
       $('gallery-status').textContent = offset || rows.length ? ''
         : album ? 'Este álbum no tiene fotos publicadas.' : 'Todavía no hay álbumes publicados.';
       offset += rows.length;
-      $('more').hidden = rows.length < 48;
+      $('more').hidden = rows.length < pageSize;
     } catch {
       $('gallery-status').textContent = 'No se pudo cargar la galería. Recargá para volver a intentar.';
     } finally {
