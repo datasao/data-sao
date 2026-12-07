@@ -101,26 +101,37 @@ async function imageResponse(url, action, ctx) {
   if (!uuid.test(id)) return json({ error: 'Foto inválida.' }, 400);
   const source = new URL('/api/datafotos', render);
   source.search = new URLSearchParams({ action, photo: id });
-  if (action === 'free') return fetch(source, { redirect: 'error' });
+  if (action === 'free') return Response.redirect(source, 302);
 
-  // Recheck album visibility before serving cached previews in case an album changed to paid.
-  const [photo] = await getPhotos([id]);
-  if (!photo) return json({ error: 'Foto no encontrada.' }, 404);
-  if (!(await freeAlbums([photo])).length) return json({ error: 'La foto pertenece a un álbum pago.' }, 403);
+  const fallback = new URL(source);
+  fallback.searchParams.set('action', 'preview');
   const key = new Request(url.origin + '/api/datafotos?' + source.searchParams);
-  const cached = await caches.default.match(key);
-  if (cached) return new Response(cached.body, { headers: { ...privateHeaders, 'Content-Type': 'image/webp' } });
+  try {
+    const cached = await caches.default.match(key).catch(() => null);
+    if (cached) {
+      // A cached image may only be shown while the album is still free.
+      const [photo] = await getPhotos([id]);
+      if (!photo) return json({ error: 'Foto no encontrada.' }, 404);
+      if (!(await freeAlbums([photo])).length) return json({ error: 'La foto pertenece a un álbum pago.' }, 403);
+      return new Response(cached.body, { headers: { ...privateHeaders, 'Content-Type': 'image/webp' } });
+    }
 
-  let response = await fetch(source, { redirect: 'error' });
-  if (action === 'thumbnail' && response.status === 405) {
-    source.searchParams.set('action', 'preview');
-    response = await fetch(source, { redirect: 'error' });
+    // Render checks album access before serving the original-derived preview.
+    let response = await fetch(source, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    if (action === 'thumbnail' && response.status === 405) {
+      response = await fetch(fallback, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    }
+    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/webp')) {
+      if ([403, 404].includes(response.status)) return response;
+      return Response.redirect(fallback, 302);
+    }
+    ctx.waitUntil(caches.default.put(key, new Response(response.clone().body, {
+      headers: { 'Cache-Control': 'public, max-age=604800', 'Content-Type': 'image/webp' },
+    })).catch(() => {}));
+    return new Response(response.body, { headers: { ...privateHeaders, 'Content-Type': 'image/webp' } });
+  } catch {
+    return Response.redirect(fallback, 302);
   }
-  if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/webp')) return response;
-  ctx.waitUntil(caches.default.put(key, new Response(response.clone().body, {
-    headers: { 'Cache-Control': 'public, max-age=604800', 'Content-Type': 'image/webp' },
-  })));
-  return new Response(response.body, { headers: { ...privateHeaders, 'Content-Type': 'image/webp' } });
 }
 
 async function photosApi(request, url, env, ctx) {
