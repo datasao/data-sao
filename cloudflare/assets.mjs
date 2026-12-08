@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const output = '.cloudflare-public';
@@ -17,4 +17,8 @@ for (const [destination, source] of Object.entries(files)) {
   const target = join(output, destination);
   await mkdir(dirname(target), { recursive: true });
   await copyFile(source, target);
+}
+
+if (process.env.DATAFOTOS_THUMBNAILS_DIR) {
+  await cp(process.env.DATAFOTOS_THUMBNAILS_DIR, join(output, '_thumbnails'), { recursive: true });
 }

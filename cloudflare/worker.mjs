@@ -96,7 +96,7 @@ async function paidDownload(env, id) {
   } });
 }
 
-async function imageResponse(url, action, ctx) {
+async function imageResponse(url, action, env, ctx) {
   const id = url.searchParams.get('photo') || '';
   if (!uuid.test(id)) return json({ error: 'Foto inválida.' }, 400);
   const source = new URL('/api/datafotos', render);
@@ -107,6 +107,15 @@ async function imageResponse(url, action, ctx) {
   fallback.searchParams.set('action', 'preview');
   const key = new Request(url.origin + '/api/datafotos?' + source.searchParams);
   try {
+    if (action === 'thumbnail') {
+      const asset = await env.ASSETS.fetch(new Request(url.origin + '/_thumbnails/' + id + '.webp'));
+      if (asset.ok && asset.headers.get('Content-Type')?.startsWith('image/webp')) {
+        const [photo] = await getPhotos([id]);
+        if (!photo) return json({ error: 'Foto no encontrada.' }, 404);
+        if (!(await freeAlbums([photo])).length) return json({ error: 'La foto pertenece a un álbum pago.' }, 403);
+        return new Response(asset.body, { headers: { ...privateHeaders, 'Content-Type': 'image/webp' } });
+      }
+    }
     const cached = await caches.default.match(key).catch(() => null);
     if (cached) {
       // A cached image may only be shown while the album is still free.
@@ -139,7 +148,7 @@ async function photosApi(request, url, env, ctx) {
   const active = Boolean(env.DATAFOTOS_MERCADOPAGO_TOKEN && env.DATAFOTOS_DELIVERY_KEY);
   if (request.method === 'GET') {
     if (action === 'config') return json({ active, price, cartLimit });
-    if (['free', 'preview', 'thumbnail'].includes(action)) return imageResponse(url, action, ctx);
+    if (['free', 'preview', 'thumbnail'].includes(action)) return imageResponse(url, action, env, ctx);
   }
   if (!active) return json({ error: 'Las compras todavía no están habilitadas.' }, 503);
 
@@ -189,7 +198,9 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
-      if (tvPath.test(decodeURIComponent(url.pathname))) return new Response(null, { status: 404 });
+      const path = decodeURIComponent(url.pathname);
+      if (path === '/_thumbnails' || path.startsWith('/_thumbnails/')) return new Response(null, { status: 404 });
+      if (tvPath.test(path)) return new Response(null, { status: 404 });
       if (url.pathname === '/api/datafotos') return await photosApi(request, url, env, ctx);
       if (url.pathname === '/datafotos/admin' || url.pathname === '/datafotos/admin/') {
         return Response.redirect(new URL('/datafotos?panel=1', url), 302);
@@ -197,6 +208,9 @@ export default {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
       if (url.pathname === '/datafotos' || url.pathname === '/datafotos/') {
         return env.ASSETS.fetch(new Request(new URL('/datafotos/index.html', url), { method: request.method }));
+      }
+      if (/^\/datafotos\/(?:assets|raw)\//.test(path) || path === '/favicon.svg' || path === '/imagenes/logodata.png') {
+        return env.ASSETS.fetch(request);
       }
       const cacheable = request.method === 'GET' && !url.search
         && ['/', '/noticias', '/zona-atlantica', '/partidos', '/posiciones', '/clubes'].includes(url.pathname);

@@ -11,3 +11,4 @@ command = "node cloudflare/assets.mjs"
 directory = ".cloudflare-public"
 binding = "ASSETS"
 html_handling = "none"
+run_worker_first = true
